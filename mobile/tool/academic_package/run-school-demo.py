@@ -88,7 +88,12 @@ def wait_for_api(child, ready):
     raise RuntimeError("The synthetic API did not become healthy. Inspect the fixture console above.")
 
 
-def run(no_browser):
+def run(no_browser, diagnostics=False):
+    def check(message):
+        if diagnostics:
+            print(f"Academic launcher check: {message}", flush=True)
+
+    check("Python started; checking extracted files.")
     if not (ROOT / "web" / "index.html").is_file() or not FIXTURE.is_file():
         raise RuntimeError("Unzip the entire school package before starting the demo.")
     dotnet = shutil.which("dotnet")
@@ -102,6 +107,7 @@ def run(no_browser):
     if runtimes.returncode != 0 or not re.search(r"^Microsoft\.AspNetCore\.App 10\.0\.[0-9]+ ",
                                                  runtimes.stdout, re.MULTILINE):
         raise RuntimeError("Install .NET 10 ASP.NET Core Runtime (not just .NET Runtime).")
+    check("ASP.NET Core Runtime found; checking local ports.")
     ensure_api_port_free()
     handler = partial(LocalFiles, directory=ROOT / "web")
     try:
@@ -109,6 +115,7 @@ def run(no_browser):
     except OSError as error:
         raise RuntimeError(f"Port {WEB_PORT} is already in use.") from error
     with server:
+        check("Local web port bound; starting the isolated API.")
         child = subprocess.Popen([dotnet, str(FIXTURE), "serve-memory"], cwd=FIXTURE.parent,
                                  env=demo_environment(), stdout=subprocess.PIPE,
                                  stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
@@ -116,6 +123,7 @@ def run(no_browser):
         Thread(target=relay, args=(child, ready), daemon=True).start()
         try:
             wait_for_api(child, ready)
+            check("Isolated API health passed.")
             print(f"School demo: {URL} (synthetic data only)", flush=True)
             if not no_browser:
                 webbrowser.open(URL)
@@ -136,9 +144,10 @@ def run(no_browser):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--no-browser", action="store_true")
+    parser.add_argument("--diagnostics", action="store_true", help="Show safe startup stages.")
     args = parser.parse_args()
     try:
-        return run(args.no_browser)
+        return run(args.no_browser, args.diagnostics)
     except KeyboardInterrupt:
         return 0
     except (RuntimeError, OSError) as error:

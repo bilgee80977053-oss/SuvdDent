@@ -15,6 +15,32 @@ import urllib.request
 import zipfile
 
 
+def diagnostic(line):
+    """Emit progress, safe launcher errors and exception types, never child payloads."""
+    value = line.strip()
+    if value.startswith("Academic launcher check: "):
+        return value[:170]
+    if value.startswith((
+        "School demo stopped: Install ", "School demo stopped: Port ",
+        "School demo stopped: Could not verify loopback port ",
+        "School demo stopped: The synthetic API did not become healthy.",
+        "School demo stopped: Unzip the entire school package ",
+        "School demo stopped: Could not check .NET runtimes",
+        "Python 3.8+ is required.",
+    )):
+        return value[:210]
+    found = re.match(r"^(?:Unhandled exception\. )?((?:System|Microsoft|SQLitePCL)\.[A-Za-z0-9_.]+Exception)\b", value)
+    if found:
+        return "Backend exception type: " + found.group(1)
+    if value.startswith("at ") and re.match(r"at [A-Za-z0-9_.<>+]+\(", value):
+        return "Backend stack method: " + value[3:].split("(", 1)[0]
+    if "not recognized as an internal or external command" in value:
+        return "Windows CMD reported an unrecognized command."
+    if value.startswith(("You must install or update .NET", "The application to execute does not exist")):
+        return "Dotnet host prerequisite error."
+    return None
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("package", type=Path)
@@ -39,9 +65,10 @@ def main():
         metadata = json.loads((demo / "BUILD-METADATA.json").read_text(encoding="utf-8"))
         if metadata["revision"] != args.revision:
             raise ValueError("Unexpected release revision.")
-        command = (["cmd.exe", "/d", "/c", "START_WINDOWS.cmd", "--no-browser"] if windows else
-                   [sys.executable, str(demo / "run-school-demo.py"), "--no-browser"])
+        command = (["cmd.exe", "/d", "/c", "START_WINDOWS.cmd", "--no-browser", "--diagnostics"] if windows else
+                   [sys.executable, str(demo / "run-school-demo.py"), "--no-browser", "--diagnostics"])
         events = queue.Queue()
+        diagnostics = []
         spawn = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if windows else {"start_new_session": True}
         process = subprocess.Popen(command, cwd=demo, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                    encoding="utf-8", errors="replace", **spawn)
@@ -51,13 +78,19 @@ def main():
                     # Intentionally do not record classroom passwords or codes.
                     if line.startswith("School demo: http://127.0.0.1:7357/"):
                         events.put(True)
+                    marker = diagnostic(line)
+                    if marker and len(diagnostics) < 18:
+                        diagnostics.append(marker)
                 events.put(False)
             threading.Thread(target=read_markers, daemon=True).start()
             try:
                 if not events.get(timeout=45):
-                    raise RuntimeError("Extracted launcher exited before its readiness marker.")
+                    raise RuntimeError(f"Extracted launcher exited before its readiness marker (exit={process.poll()}).")
             except queue.Empty as error:
                 raise RuntimeError("Extracted launcher did not become ready.") from error
+            finally:
+                for marker in diagnostics:
+                    print(marker, flush=True)
             client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
             for url, marker in (
                 ("http://127.0.0.1:5018/health", b"Healthy"),
