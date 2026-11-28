@@ -73,6 +73,7 @@ public sealed class NotificationSenderTests
         var config = Settings(new());
         var sender = new NotificationEmailSender(new EmailService(config), config);
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            sender.SendAsync("synthetic@example.invalid", "Synthetic", "key", default));
+            sender.SendAsync("synthetic@example.invalid", new("Synthetic", "Synthetic", "<p>Synthetic</p>"),
+                "key", default));
     }
 }
