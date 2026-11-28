@@ -156,6 +156,12 @@ jobs:
         env:
           ACADEMIC_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
+          if (Test-Path Env:NEXORA_PG_TEST_CONNECTION) {
+            throw 'An explicit PostgreSQL opt-in is forbidden for the Windows package smoke.'
+          }
+          # GitHub's Windows image can export a default PGPASSWORD from its bundled
+          # PostgreSQL tools. Do not inspect the value or inherit it in the test.
+          Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue
           $zip = Join-Path $env:RUNNER_TEMP 'academic-release/SuvdDent_Academic_Final_Windows.zip'
           python backend/scripts/AcademicPackageSmoke.py $zip $env:ACADEMIC_HEAD
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
