@@ -5,6 +5,7 @@ import errno
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import os
+import re
 from pathlib import Path
 import shutil
 import socket
@@ -41,6 +42,7 @@ def demo_environment():
     blocked = (
         "ASPNETCORE_", "DOTNET_", "PG", "NEXORA_", "EMAIL", "JWT", "PLATFORMJWT",
         "DATABASE", "CONNECTIONSTRINGS", "URLS", "ALLOWEDHOSTS", "CORS", "FORWARDEDHEADERS",
+        "NOTIFICATIONS", "APPOINTMENTEMAIL",
     )
     return {
         key: value for key, value in os.environ.items()
@@ -92,6 +94,14 @@ def run(no_browser):
     dotnet = shutil.which("dotnet")
     if not dotnet:
         raise RuntimeError("Install .NET 10 ASP.NET Core Runtime and reopen this launcher.")
+    try:
+        runtimes = subprocess.run([dotnet, "--list-runtimes"], capture_output=True, text=True,
+                                  errors="replace", timeout=10, env=demo_environment())
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise RuntimeError("Could not check .NET runtimes; run dotnet --list-runtimes.") from error
+    if runtimes.returncode != 0 or not re.search(r"^Microsoft\.AspNetCore\.App 10\.0\.[0-9]+ ",
+                                                 runtimes.stdout, re.MULTILINE):
+        raise RuntimeError("Install .NET 10 ASP.NET Core Runtime (not just .NET Runtime).")
     ensure_api_port_free()
     handler = partial(LocalFiles, directory=ROOT / "web")
     try:

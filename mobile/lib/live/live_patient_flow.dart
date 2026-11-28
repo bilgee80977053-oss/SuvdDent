@@ -42,10 +42,12 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
       kReleaseMode || flow.session == null ? null : widget.invoiceReviewReader;
   final identifier = TextEditingController(),
       password = TextEditingController(),
+      confirmPassword = TextEditingController(),
       name = TextEditingController(),
       email = TextEditingController(),
       phone = TextEditingController(),
       code = TextEditingController();
+  final otpFocus = FocusNode();
   final authKey = GlobalKey<FormState>(),
       profileKey = GlobalKey<FormState>(),
       verifyKey = GlobalKey<FormState>();
@@ -93,7 +95,15 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
   void onChange() {
     if (flow.session == null) reviewBookingId = null;
     if (flow.session == null && flow.step == 0) {
-      for (final field in [identifier, password, name, email, phone, code]) {
+      for (final field in [
+        identifier,
+        password,
+        confirmPassword,
+        name,
+        email,
+        phone,
+        code,
+      ]) {
         field.clear();
       }
       showHistory = false;
@@ -112,7 +122,16 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
     flow.removeListener(onChange);
     flow.dispose();
     historyScroll.dispose();
-    for (final c in [identifier, password, name, email, phone, code]) {
+    otpFocus.dispose();
+    for (final c in [
+      identifier,
+      password,
+      confirmPassword,
+      name,
+      email,
+      phone,
+      code,
+    ]) {
       c.dispose();
     }
     super.dispose();
@@ -215,34 +234,29 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
                       registering = v.first;
                       recoveringEmail = false;
                       password.clear();
+                      confirmPassword.clear();
                     }),
             ),
             const SizedBox(height: 20),
             if (registering) ...[
               field(name, 'Овог нэр'),
               field(
-                email,
-                'Имэйл (заавал биш)',
-                optional: true,
-                keyboard: TextInputType.emailAddress,
-                validate: (v) => v.trim().isEmpty && phone.text.trim().isEmpty
-                    ? 'Имэйл эсвэл утасны дугаар оруулна уу.'
-                    : v.trim().isEmpty ||
-                          RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$')
-                              .hasMatch(v.trim())
-                    ? null
-                    : 'Имэйл хаягаа шалгана уу.',
-              ),
-              field(
                 phone,
-                'Утас (заавал биш)',
-                optional: true,
+                'Утасны дугаар',
                 keyboard: TextInputType.phone,
                 validate: (v) =>
-                    v.trim().isEmpty ||
-                        RegExp(r'^(?:976)?[0-9]{8}$').hasMatch(v.trim())
+                    RegExp(r'^(?:976)?[0-9]{8}$').hasMatch(v.trim())
                     ? null
-                    : 'Утасны дугаараа шалгана уу.',
+                    : 'Монголын 8 оронтой гар утасны дугаар оруулна уу.',
+              ),
+              field(
+                email,
+                'Имэйл хаяг',
+                keyboard: TextInputType.emailAddress,
+                validate: (v) =>
+                    RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(v.trim())
+                    ? null
+                    : 'Имэйл хаягаа шалгана уу.',
               ),
             ] else
               field(
@@ -259,8 +273,12 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
                   : null,
             ),
             if (registering)
-              const Text(
-                'Имэйл эсвэл утасны дугаараас дор хаяж нэгийг оруулна уу.',
+              field(
+                confirmPassword,
+                'Нууц үг давтах',
+                secret: true,
+                validate: (v) =>
+                    v == password.text ? null : 'Хоёр нууц үг таарахгүй байна.',
               ),
             button(registering ? 'Бүртгэл үүсгэх' : 'Нэвтрэх', () async {
               if (!authKey.currentState!.validate()) return;
@@ -404,7 +422,10 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
     }
     if (!mounted || flow.step == 0) return;
     final currentPending = flow.registration;
-    if (currentPending != null) password.clear();
+    if (currentPending != null) {
+      password.clear();
+      confirmPassword.clear();
+    }
     if (flow.error != null) {
       final seconds =
           flow.registrationRetryAfterSeconds ??
@@ -575,26 +596,7 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
                   : 'Сонгосон сувгаар хүлээж авсан кодоо оруулна уу. Код 120 секунд хүчинтэй.',
             ),
             const SizedBox(height: 16),
-            TextFormField(
-              controller: code,
-              enabled: !flow.busy,
-              keyboardType: TextInputType.number,
-              textInputAction: TextInputAction.done,
-              autofillHints: const [AutofillHints.oneTimeCode],
-              inputFormatters: [
-                FilteringTextInputFormatter.digitsOnly,
-                LengthLimitingTextInputFormatter(6),
-              ],
-              autocorrect: false,
-              enableSuggestions: false,
-              obscureText: true,
-              maxLength: 6,
-              decoration: const InputDecoration(labelText: '6 оронтой код'),
-              validator: (v) => RegExp(r'^[0-9]{6}$').hasMatch(v ?? '')
-                  ? null
-                  : '6 оронтой код оруулна уу.',
-              onFieldSubmitted: (_) => submitOtp(),
-            ),
+            oneTimeCodeInput(),
             button('Код шалгах', submitOtp),
             if (method != null &&
                 flow.registration?.registrationToken != null) ...[
@@ -614,6 +616,127 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
           ],
         ),
       ),
+    );
+  }
+
+  Widget oneTimeCodeInput() {
+    final context = this.context;
+    final theme = Theme.of(context);
+    final boxHeight = MediaQuery.textScalerOf(context)
+        .scale(25)
+        .clamp(56.0, 100.0)
+        .toDouble();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ExcludeSemantics(
+          child: Text('6 оронтой код', style: theme.textTheme.titleMedium),
+        ),
+        const SizedBox(height: 9),
+        Stack(
+          children: [
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              height: boxHeight,
+              child: ExcludeSemantics(
+                child: ListenableBuilder(
+                  listenable: Listenable.merge([code, otpFocus]),
+                  builder: (context, _) {
+                    final position = code.selection.extentOffset;
+                    return Row(
+                      children: [
+                        for (var index = 0; index < 6; index++) ...[
+                          if (index > 0) const SizedBox(width: 5),
+                          Expanded(
+                            child: AnimatedContainer(
+                              key: ValueKey('otp-cell-$index'),
+                              duration: clinicalMotion(context, 150),
+                              decoration: BoxDecoration(
+                                color: index < code.text.length
+                                    ? AppColors.sky
+                                    : Colors.white,
+                                borderRadius: BorderRadius.circular(11),
+                                border: Border.all(
+                                  color: otpFocus.hasFocus && index == position
+                                      ? AppColors.blue
+                                      : AppColors.line,
+                                  width: otpFocus.hasFocus && index == position
+                                      ? 2
+                                      : 1,
+                                ),
+                              ),
+                              child: Center(
+                                child: Text(
+                                  index < code.text.length ? '●' : '',
+                                  style: const TextStyle(
+                                    color: AppColors.navy,
+                                    fontSize: 15,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    );
+                  },
+                ),
+              ),
+            ),
+            // One real input, not six focus stops. This preserves native paste,
+            // keyboard selection and OTP autofill; the cells are decorative.
+            TextSelectionTheme(
+              data: const TextSelectionThemeData(
+                cursorColor: Colors.transparent,
+                selectionColor: Colors.transparent,
+              ),
+              child: Semantics(
+                label: '6 оронтой код',
+                child: TextFormField(
+                  key: const ValueKey('otp-input'),
+                  controller: code,
+                  focusNode: otpFocus,
+                  enabled: !flow.busy,
+                  keyboardType: TextInputType.number,
+                  textInputAction: TextInputAction.done,
+                  autofillHints: const [AutofillHints.oneTimeCode],
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                    LengthLimitingTextInputFormatter(6),
+                  ],
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  obscureText: true,
+                  style: TextStyle(
+                    color: Colors.transparent,
+                    // Keep the caret/digits aligned predictably without
+                    // painting real OTP digits into the visual boxes.
+                    fontSize: 18,
+                    height: boxHeight / 18,
+                  ),
+                  decoration: const InputDecoration(
+                    filled: false,
+                    isCollapsed: true,
+                    contentPadding: EdgeInsets.zero,
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    disabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    errorBorder: InputBorder.none,
+                    focusedErrorBorder: InputBorder.none,
+                  ),
+                  validator: (v) => RegExp(r'^[0-9]{6}$').hasMatch(v ?? '')
+                      ? null
+                      : '6 оронтой код оруулна уу.',
+                  onFieldSubmitted: (_) => submitOtp(),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
     );
   }
 

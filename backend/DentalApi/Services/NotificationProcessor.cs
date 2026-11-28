@@ -60,7 +60,11 @@ public sealed class NotificationProcessor(AppDbContext db, TimeProvider clock,
             {
                 var key = row.Id.ToString("N");
                 if (row.Channel == NotificationChannel.Email)
-                    await email.SendAsync(row.Recipient, row.Body, key, cancellationToken);
+                {
+                    var content = await AppointmentEmailTemplate.BuildAsync(db, appointment, row.Event,
+                        user!.FullName, cancellationToken);
+                    await email.SendAsync(row.Recipient, content, key, cancellationToken);
+                }
                 else
                     await sms.SendAsync(row.Recipient, row.Body, key, cancellationToken);
                 row.State = NotificationState.Sent;

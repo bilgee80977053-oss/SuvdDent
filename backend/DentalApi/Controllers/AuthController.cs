@@ -119,28 +119,37 @@ public class AuthController(
         if (method is not null && System.Text.Encoding.UTF8.GetByteCount(r.Password) > 72)
             return BadRequest(new { error = "Нууц үг хэт урт байна." });
 
-        if (!string.IsNullOrWhiteSpace(phone))
+        if (method is not null)
         {
-            var existingPhone = await db.Users.AsNoTracking().FirstOrDefaultAsync(u =>
-                u.ClinicId == r.ClinicId && u.Phone == phone);
-            if (existingPhone is not null)
+            phone = string.IsNullOrWhiteSpace(phone) ? null : phone;
+            email = string.IsNullOrWhiteSpace(email) ? null : email;
+            if (registrationOtp.ValidateStart(phone, email, method) is { } invalid)
+                return OtpResponse(invalid);
+
+            // Fetch both identifiers together, independent of the selected method.
+            // Conflicting contacts from multiple accounts cannot recover any account.
+            var matches = await db.Users.AsNoTracking()
+                .Where(u => u.ClinicId == r.ClinicId &&
+                    ((phone != null && u.Phone == phone) || (email != null && u.Email == email)))
+                .Take(2).ToListAsync(HttpContext.RequestAborted);
+            if (matches.Count > 0)
             {
-                if (method is not null && await registrationOtp.RecoverAsync(existingPhone, phone, email,
-                    r.Password, method, HttpContext.RequestAborted) is { } recovery) return OtpResponse(recovery);
-                return Conflict(new { error = "Утас бүртгэлтэй байна" });
+                if (matches.Count == 1 && await registrationOtp.RecoverAsync(matches[0], phone, email,
+                    r.Password, method, HttpContext.RequestAborted) is { } recovery)
+                    return OtpResponse(recovery);
+                return OtpResponse(RegistrationOtpService.StartUnavailable());
             }
         }
-
-        if (!string.IsNullOrWhiteSpace(email))
+        else
         {
-            var existingEmail = await db.Users.AsNoTracking().FirstOrDefaultAsync(u =>
-                u.ClinicId == r.ClinicId && u.Email == email);
-            if (existingEmail is not null)
-            {
-                if (method is not null && await registrationOtp.RecoverAsync(existingEmail, phone, email,
-                    r.Password, method, HttpContext.RequestAborted) is { } recovery) return OtpResponse(recovery);
+            // Older clients retain the pre-existing legacy registration contract.
+            if (!string.IsNullOrWhiteSpace(phone) && await db.Users.AsNoTracking()
+                    .AnyAsync(u => u.ClinicId == r.ClinicId && u.Phone == phone))
+                return Conflict(new { error = "Утас бүртгэлтэй байна" });
+
+            if (!string.IsNullOrWhiteSpace(email) && await db.Users.AsNoTracking()
+                    .AnyAsync(u => u.ClinicId == r.ClinicId && u.Email == email))
                 return Conflict(new { error = "Имэйл бүртгэлтэй байна" });
-            }
         }
 
         var user = new AppUser

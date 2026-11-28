@@ -33,10 +33,12 @@ public sealed class RegistrationOtpTests
         public override bool IsAvailable => Available;
         public string? Code { get; private set; }
         public string? Destination { get; private set; }
+        public int Sends { get; private set; }
 
         public override Task SendAsync(string toEmail, string subject, string body, string? messageId = null,
             CancellationToken cancellationToken = default)
         {
+            Sends++;
             Destination = toEmail;
             Code = Regex.Match(body, "Таны баталгаажуулах код: ([0-9]{6})").Groups[1].Value;
             Assert.Matches("^[0-9]{6}$", Code);
@@ -50,10 +52,12 @@ public sealed class RegistrationOtpTests
         public bool IsAvailable { get; init; } = true;
         public string? Code { get; private set; }
         public string? Destination { get; private set; }
+        public int Sends { get; private set; }
 
         public Task SendAsync(string destination, string code, string deliveryKey, CancellationToken ct)
         {
             Assert.Matches("^[0-9]{6}$", code);
+            Sends++;
             Destination = destination;
             Code = code;
             return Task.CompletedTask;
@@ -304,6 +308,72 @@ public sealed class RegistrationOtpTests
         Assert.Equal(id, recoveredId);
         using var verified = await Confirm(client, recoveredId, recoveredToken, sms.Code!);
         Assert.Equal(HttpStatusCode.OK, verified.StatusCode);
+    }
+
+    [Fact]
+    public async Task Explicit_registration_conflicts_never_distinguish_matched_identifier_or_account_state()
+    {
+        var email = new EmailSink();
+        var sms = new SmsSink();
+        using var app = Fixture(email, sms, new ManualClock());
+        using var client = app.CreateTestClient();
+        await app.SeedAsync();
+        using var first = await Register(client, "email");
+        await Receipt(first, HttpStatusCode.OK);
+
+        Task<HttpResponseMessage> Start(string address, string phone, string method) =>
+            client.PostAsJsonAsync("/api/Auth/register", new
+            {
+                clinicId = 101, fullName = "Synthetic registration",
+                email = address, phone, password = DentalApiFactory.Password, verificationMethod = method
+            });
+
+        using var activeEmail = await Start("user11@example.invalid", "99904321", "email");
+        using var pendingEmail = await Start(Email, "99904321", "email");
+        using var pendingPhone = await Start("unused@example.invalid", Phone, "sms");
+        using var mismatchedAccounts = await Start("user11@example.invalid", Phone, "sms");
+        var generic = await activeEmail.Content.ReadAsStringAsync();
+        foreach (var denied in new[] { activeEmail, pendingEmail, pendingPhone, mismatchedAccounts })
+        {
+            await AssertReason(denied, HttpStatusCode.Conflict, "registration_unavailable");
+            Assert.True(denied.Headers.CacheControl!.NoStore);
+            Assert.Equal(generic, await denied.Content.ReadAsStringAsync());
+        }
+
+        using var failure = JsonDocument.Parse(generic);
+        Assert.Equal(new[] { "error", "reason" }, failure.RootElement.EnumerateObject()
+            .Select(property => property.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(1, email.Sends);
+        Assert.Equal(0, sms.Sends);
+    }
+
+    [Theory]
+    [InlineData("unrecognized", HttpStatusCode.BadRequest, "invalid_method", true)]
+    [InlineData("sms", HttpStatusCode.BadRequest, "invalid_destination", true)]
+    [InlineData("email", HttpStatusCode.ServiceUnavailable, "delivery_unavailable", false)]
+    public async Task Explicit_start_form_and_provider_preflight_are_independent_of_account_presence(
+        string method, HttpStatusCode status, string reason, bool available)
+    {
+        var email = new EmailSink { Available = available };
+        var sms = new SmsSink();
+        using var app = Fixture(email, sms, new ManualClock());
+        using var client = app.CreateTestClient();
+        await app.SeedAsync();
+
+        Task<HttpResponseMessage> Start(string address) =>
+            client.PostAsJsonAsync("/api/Auth/register", new
+            {
+                clinicId = 101, fullName = "Synthetic registration",
+                email = address, password = DentalApiFactory.Password, verificationMethod = method
+            });
+
+        using var active = await Start("user11@example.invalid");
+        using var unused = await Start("unused@example.invalid");
+        await AssertReason(active, status, reason);
+        await AssertReason(unused, status, reason);
+        Assert.Equal(await unused.Content.ReadAsStringAsync(), await active.Content.ReadAsStringAsync());
+        Assert.Equal(0, email.Sends);
+        Assert.Equal(0, sms.Sends);
     }
 
     [Fact]

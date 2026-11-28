@@ -791,3 +791,14 @@ portable API build passed booking creation, replacement, cancellation,
 history, profile, catalog and doctor lookup, verification with code captured
 locally rather than sent, Director access and assigned Doctor API reads.
 Existing production release setup is unchanged; no live data or services.
+
+## 2026-11-29 — accelerated academic release checkpoint
+
+Stable recovery: PR #49 at `5ed28ef` (do not overwrite or merge). The separate
+academic follow-up PR #50 implements registration channel choice and OTP,
+appointment notification templates on the existing outbox, and packaged
+launcher checks. See [academic acceptance and instructions](ACADEMIC_FINAL_CHECKLIST.md)
+and [the OTP contract](backend/docs/REGISTRATION-OTP.md). Verify the delivered
+revision against its own CI and package evidence; prior evidence does not
+certify newer code. Classroom is in-memory and loopback only. No actual
+provider or PostgreSQL tests are authorized here.

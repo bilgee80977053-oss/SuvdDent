@@ -129,7 +129,12 @@ class ClinicalPageIntro extends StatelessWidget {
         child: Text(
           title,
           key: titleKey,
-          style: Theme.of(context).textTheme.headlineMedium,
+          style:
+              MediaQuery.sizeOf(context).width < 390 &&
+                  MediaQuery.textScalerOf(context).scale(27) > 42
+              ? Theme.of(context).textTheme.headlineMedium
+                    ?.copyWith(fontSize: 20)
+              : Theme.of(context).textTheme.headlineMedium,
         ),
       ),
       if (description != null) ...[
@@ -591,11 +596,14 @@ class ClinicalNavigation extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final items = [
-      (Icons.home_outlined, 'Нүүр', onHome),
-      (Icons.calendar_month_outlined, 'Захиалга', onBook),
-      (Icons.favorite_outline, 'Миний цаг', onAppointments),
-      (Icons.person_outline_rounded, 'Профайл', onProfile),
+      (Icons.home_outlined, 'Нүүр', onHome, 'Нүүр'),
+      (Icons.calendar_month_outlined, 'Захиалга', onBook, 'Цаг'),
+      (Icons.favorite_outline, 'Миний цаг', onAppointments, 'Түүх'),
+      (Icons.person_outline_rounded, 'Профайл', onProfile, 'Би'),
     ];
+    final compactLabels =
+        MediaQuery.sizeOf(context).width < 430 &&
+        MediaQuery.textScalerOf(context).scale(11) >= 18;
     return SafeArea(
       top: false,
       child: Container(
@@ -646,8 +654,13 @@ class ClinicalNavigation extends StatelessWidget {
                             ),
                             const SizedBox(height: 1),
                             Text(
-                              items[i].$2,
+                              compactLabels ? items[i].$4 : items[i].$2,
+                              semanticsLabel: compactLabels
+                                  ? items[i].$2
+                                  : null,
                               textAlign: TextAlign.center,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 fontSize: 11,
                                 fontWeight: activeIndex == i

@@ -63,6 +63,9 @@ public sealed class RegistrationOtpService(AppDbContext db, VerificationService 
     private static RegistrationOtpResult InvalidRequest() =>
         Error(400, "invalid_registration", "Баталгаажуулалтын хүсэлт хүчингүй байна.");
 
+    internal static RegistrationOtpResult StartUnavailable() =>
+        Error(409, "registration_unavailable", "Бүртгэлийн хүсэлтийг үргэлжлүүлэх боломжгүй байна. Мэдээллээ шалгаад дахин оролдоно уу.");
+
     private static RegistrationOtpResult Conflict() =>
         Error(409, "registration_conflict", "Хүсэлт давхардсан байна. Түр хүлээгээд дахин оролдоно уу.");
 
@@ -96,6 +99,11 @@ public sealed class RegistrationOtpService(AppDbContext db, VerificationService 
             return Error(400, "invalid_destination", "Сонгосон аргын утас эсвэл имэйл хаягийг зөв оруулна уу.");
         return (method == "email" ? email.IsAvailable : sms.IsAvailable) ? null : Unavailable();
     }
+
+    // Check the form and selected adapter without consulting an existing account,
+    // so a public error cannot reveal which contact/verification method is stored.
+    internal RegistrationOtpResult? ValidateStart(string? phone, string? address, string method) =>
+        ValidateMethod(new User { Phone = phone, Email = address }, method);
 
     private VerificationCode BuildChallenge(User account, string method, string code, DateTime now) =>
         new()
@@ -139,7 +147,7 @@ public sealed class RegistrationOtpService(AppDbContext db, VerificationService 
         }
         catch (Exception error) when (DatabaseCompatibility.IsConflict(error, sqliteUnique: true, sqlitePrimaryKey: true))
         {
-            return Conflict();
+            return StartUnavailable();
         }
 
         return await DeliverAsync(account, challenge, code, CreateToken(account), ct);

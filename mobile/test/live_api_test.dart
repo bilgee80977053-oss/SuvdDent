@@ -1025,9 +1025,16 @@ void main() {
       expect(find.text('Энэ талбарыг бөглөнө үү.'), findsWidgets);
       final fields = find.byType(TextFormField);
       await tester.enterText(fields.at(0), 'Тест');
-      await tester.enterText(fields.at(1), 'synthetic@example.invalid');
-      await tester.enterText(fields.at(2), '99112233');
+      await tester.enterText(fields.at(1), '99112233');
+      await tester.enterText(fields.at(2), 'synthetic@example.invalid');
       await tester.enterText(fields.at(3), 'synthetic-password');
+      await tester.ensureVisible(fields.at(4));
+      await tester.pumpAndSettle();
+      await tester.enterText(fields.at(4), 'different-password');
+      await press('Бүртгэл үүсгэх');
+      expect(registrations, 0);
+      expect(find.text('Хоёр нууц үг таарахгүй байна.'), findsOneWidget);
+      await tester.enterText(fields.at(4), 'synthetic-password');
       await press('Бүртгэл үүсгэх');
       expect(registrations, 0);
       expect(
@@ -1063,20 +1070,35 @@ void main() {
       await press('Код авах');
       expect(reissues, 1);
       expect(find.text('•••• 33'), findsOneWidget);
-      await tester.enterText(find.byType(TextFormField), '000000');
+      final otp = find.byKey(const ValueKey('otp-input'));
+      expect(find.byKey(const ValueKey('otp-cell-5')), findsOneWidget);
+      expect(tester.widget<TextFormField>(otp).enabled, isTrue);
+      expect(
+        tester
+            .widget<EditableText>(
+              find.descendant(of: otp, matching: find.byType(EditableText)),
+            )
+            .autofillHints,
+        contains(AutofillHints.oneTimeCode),
+      );
+      // One paste fills all six cells, preserves leading zeros and strips
+      // separators/extra digits before sending to the server.
+      await tester.enterText(otp, '00-00 00x9');
+      await tester.pumpAndSettle();
+      expect(find.text('●'), findsNWidgets(6));
       await press('Код шалгах');
       expect(verifications, 1);
       expect(find.text('Баталгаажуулах код буруу байна.'), findsOneWidget);
       expect(find.widgetWithText(FilledButton, 'Код шалгах'), findsOneWidget);
       expect(api.authenticated, isFalse);
-      await tester.enterText(find.byType(TextFormField), '111111');
+      await tester.enterText(otp, '111111');
       await press('Код шалгах');
       expect(verifications, 2);
       expect(
         find.text('Кодын хугацаа дууссан. Шинэ код хүснэ үү.'),
         findsOneWidget,
       );
-      await tester.enterText(find.byType(TextFormField), '123456');
+      await tester.enterText(otp, '123456');
       await press('Код шалгах');
       expect(verifications, 3);
       expect(find.widgetWithText(FilledButton, 'Нэвтрэх'), findsOneWidget);

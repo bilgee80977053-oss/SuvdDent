@@ -376,7 +376,11 @@ public sealed class AppointmentApiTests
         Assert.All(rows.Where(n => n.AppointmentId == original.Id), n => Assert.Equal(NotificationState.Suppressed, n.State));
         var reminder = Assert.Single(rows, n => n.AppointmentId == next.Id && n.Event == NotificationEvent.Reminder);
         Assert.Equal(next.StartUtc.AddHours(-24).UtcTicks, reminder.DueUtcTicks);
-        Assert.Contains("09:30", Assert.Single(app.Mail.Sent).Body);
+        var rescheduledMail = Assert.Single(app.Mail.Sent);
+        Assert.Equal("SuvdDent | Цагийн захиалга шилжлээ", rescheduledMail.Subject);
+        Assert.Contains("Өмнөх цаг: 2026-11-02 09:15", rescheduledMail.Body);
+        Assert.Contains("Огноо, цаг: 2026-11-02 09:30", rescheduledMail.Body);
+        Assert.Contains("Өмнөх цаг хүчингүй болсон", rescheduledMail.Html);
         Assert.Contains("09:30", Assert.Single(app.Sms.Sent).Body);
         app.Time.Now = next.StartUtc.AddHours(-24);
         await Drain(app);
@@ -618,6 +622,32 @@ public sealed class AppointmentApiTests
     }
 
     [Fact]
+    public async Task Darkhan_email_encodes_display_values_and_has_no_external_resources()
+    {
+        using var app = await App(); using var client = await app.AsAsync(11);
+        await Mutate(app, async db =>
+        {
+            (await db.Clinics.SingleAsync(c => c.Id == 101)).Name = "Дархан-Уул • Suvd Dent";
+            (await db.Users.SingleAsync(u => u.Id == 11 && u.ClinicId == 101)).FullName = "Patient <b> & test";
+            (await db.Services.SingleAsync(service => service.Id == 51)).Name = "Service <script> & test";
+            var doctor = await db.DoctorProfiles.Where(d => d.Id == 31 && d.ClinicId == 101).Select(d => d.User).SingleAsync();
+            doctor.FullName = "Doctor <i> & test";
+            await db.SaveChangesAsync();
+        });
+        await Book(client);
+        await Drain(app);
+        var mail = Assert.Single(app.Mail.Sent);
+        Assert.Contains("Дархан-Уул, Дархан сум • төв салбар", mail.Body);
+        Assert.Contains("Patient <b> & test", mail.Body);
+        Assert.Contains("Patient &lt;b&gt; &amp; test", mail.Html);
+        Assert.Contains("Service &lt;script&gt; &amp; test", mail.Html);
+        Assert.Contains("Doctor &lt;i&gt; &amp; test", mail.Html);
+        Assert.DoesNotContain("<script>", mail.Html);
+        Assert.DoesNotContain("https://", mail.Html);
+        Assert.DoesNotContain("http://", mail.Html);
+    }
+
+    [Fact]
     public async Task Confirmation_outbox_is_transactional_unique_and_sends_both_channels()
     {
         using var app = await App(); using var client = await app.AsAsync(11);
@@ -632,7 +662,14 @@ public sealed class AppointmentApiTests
         await AssertStatus(await client.PostAsJsonAsync(Url, request with {DoctorProfileId = 36}), HttpStatusCode.Conflict);
         Assert.Equal(3, (await Outbox(app)).Length);
         await Drain(app);
-        Assert.Equal("user11@example.invalid", Assert.Single(app.Mail.Sent).Recipient);
+        var confirmation = Assert.Single(app.Mail.Sent);
+        Assert.Equal("user11@example.invalid", confirmation.Recipient);
+        Assert.Equal("SuvdDent | Цагийн захиалга баталгаажлаа", confirmation.Subject);
+        Assert.Contains("Захиалгын дугаар: #" + booked.Id, confirmation.Body);
+        Assert.Contains("Үйлчилгээ: Synthetic treatment", confirmation.Body);
+        Assert.Contains("Байршил: Synthetic address", confirmation.Body);
+        Assert.Contains("Төлөв: Баталгаажсан", confirmation.Body);
+        Assert.Contains("SuvdDent", confirmation.Html);
         var sms = Assert.Single(app.Sms.Sent);
         Assert.Equal("00000011", sms.Recipient);
         Assert.Contains("Таны захиалга баталгаажлаа.\nДэлгэрэнгүй мэдээллийг харах бол\nапп руу нэвтэрнэ үү.", sms.Body);
@@ -672,7 +709,10 @@ public sealed class AppointmentApiTests
         Assert.Equal(5, (await Outbox(app)).Length);
         await Drain(app);
         Assert.Contains("Таны захиалга амжилттай цуцлагдлаа.\nШинээр цаг захиалах бол\nманай аппыг ашиглана уу.", Assert.Single(app.Sms.Sent).Body);
-        Assert.Contains("2026-11-02 09:15", Assert.Single(app.Mail.Sent).Body);
+        var cancellation = Assert.Single(app.Mail.Sent);
+        Assert.Equal("SuvdDent | Цагийн захиалга цуцлагдлаа", cancellation.Subject);
+        Assert.Contains("Цуцлагдсан цаг: 2026-11-02 09:15", cancellation.Body);
+        Assert.Contains("Та энэ цагт ирэх шаардлагагүй", cancellation.Html);
         app.Time.Now = booked.StartUtc.AddHours(-24);
         await Drain(app);
         Assert.Equal(3, (await Outbox(app)).Count(x => x.State == NotificationState.Suppressed));

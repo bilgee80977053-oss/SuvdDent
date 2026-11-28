@@ -5,7 +5,7 @@ namespace DentalApi.Services;
 
 public interface INotificationEmailSender
 {
-    Task SendAsync(string recipient, string body, string deliveryKey, CancellationToken cancellationToken);
+    Task SendAsync(string recipient, AppointmentEmailContent content, string deliveryKey, CancellationToken cancellationToken);
 }
 public interface ISmsSender
 {
@@ -14,12 +14,12 @@ public interface ISmsSender
 
 public sealed class NotificationEmailSender(EmailService email, IConfiguration config) : INotificationEmailSender
 {
-    public Task SendAsync(string recipient, string body, string deliveryKey, CancellationToken cancellationToken)
+    public Task SendAsync(string recipient, AppointmentEmailContent content, string deliveryKey, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (!config.GetValue<bool>("AppointmentEmail:Enabled"))
             throw new InvalidOperationException("Appointment email transport is disabled.");
-        return email.SendAsync(recipient, "Nexora Dental - Захиалгын мэдэгдэл", body,
+        return email.SendAlternativeAsync(recipient, content.Subject, content.Text, content.Html,
             deliveryKey + "@notifications.nexora.invalid", cancellationToken);
     }
 }
