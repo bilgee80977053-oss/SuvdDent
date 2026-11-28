@@ -49,6 +49,10 @@ def assert_busy_api_is_rejected(command, demo, windows):
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as reserved:
         if windows:
             reserved.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        else:
+            # Ignore TIME_WAIT left by the preceding API fixture. A live TCP
+            # listener still owns the port; deliberately do not use SO_REUSEPORT.
+            reserved.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         reserved.bind(("127.0.0.1", 5018))
         reserved.listen(1)
         result = subprocess.run(command, cwd=demo, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
