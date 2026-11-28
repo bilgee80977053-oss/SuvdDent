@@ -1,14 +1,12 @@
 """Local launcher included in the explicitly synthetic academic demo ZIP."""
 
 import argparse
-import errno
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import os
 import re
 from pathlib import Path
 import shutil
-import socket
 import subprocess
 import sys
 from threading import Event, Thread
@@ -52,20 +50,6 @@ def demo_environment():
     }
 
 
-def ensure_api_port_free():
-    # A bind-only probe can reject a closed listener while old TCP connections
-    # are in TIME_WAIT. Reject an active listener; let Kestrel enforce the real
-    # bind and never accept its health response before our child's ready marker.
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
-        probe.settimeout(0.5)
-        status = probe.connect_ex((HOST, API_PORT))
-        if status == 0:
-            raise RuntimeError(f"Port {API_PORT} is already in use. Stop the other local demo and retry.")
-        refused = {errno.ECONNREFUSED, getattr(errno, "WSAECONNREFUSED", errno.ECONNREFUSED)}
-        if status not in refused:
-            raise RuntimeError(f"Could not verify loopback port {API_PORT} is free (socket error {status}).")
-
-
 def relay(child, ready):
     for line in child.stdout:
         print(line, end="", flush=True)
@@ -81,10 +65,14 @@ def wait_for_api(child, ready):
             continue
         try:
             with opener.open(f"http://{HOST}:{API_PORT}/health", timeout=0.7) as response:
-                if response.status == 200:
+                if response.status == 200 and child.poll() is None:
                     return
         except (URLError, TimeoutError, OSError):
             time.sleep(0.15)
+    exit_code = child.poll()
+    if exit_code is not None:
+        raise RuntimeError(f"The synthetic API exited before readiness (exit code {exit_code}). "
+                           "Ensure port 5018 is free and inspect the fixture console above.")
     raise RuntimeError("The synthetic API did not become healthy. Inspect the fixture console above.")
 
 
@@ -108,7 +96,6 @@ def run(no_browser, diagnostics=False):
                                                  runtimes.stdout, re.MULTILINE):
         raise RuntimeError("Install .NET 10 ASP.NET Core Runtime (not just .NET Runtime).")
     check("ASP.NET Core Runtime found; checking local ports.")
-    ensure_api_port_free()
     handler = partial(LocalFiles, directory=ROOT / "web")
     try:
         server = ThreadingHTTPServer((HOST, WEB_PORT), handler)
@@ -116,6 +103,8 @@ def run(no_browser, diagnostics=False):
         raise RuntimeError(f"Port {WEB_PORT} is already in use.") from error
     with server:
         check("Local web port bound; starting the isolated API.")
+        # Only the fixture's own Kestrel listener can produce the ready marker.
+        # Do not infer that a Windows port is free from a timed socket probe.
         child = subprocess.Popen([dotnet, str(FIXTURE), "serve-memory"], cwd=FIXTURE.parent,
                                  env=demo_environment(), stdout=subprocess.PIPE,
                                  stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")

@@ -6,6 +6,7 @@ from pathlib import Path
 import queue
 import re
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -24,6 +25,7 @@ def diagnostic(line):
         "School demo stopped: Install ", "School demo stopped: Port ",
         "School demo stopped: Could not verify loopback port ",
         "School demo stopped: The synthetic API did not become healthy.",
+        "School demo stopped: The synthetic API exited before readiness",
         "School demo stopped: Unzip the entire school package ",
         "School demo stopped: Could not check .NET runtimes",
         "Python 3.8+ is required.",
@@ -39,6 +41,23 @@ def diagnostic(line):
     if value.startswith(("You must install or update .NET", "The application to execute does not exist")):
         return "Dotnet host prerequisite error."
     return None
+
+
+def assert_busy_api_is_rejected(command, demo, windows):
+    # Hold a private test listener. Don't connect to or terminate an unrelated
+    # process. The launcher must fail closed and its own child must never announce READY.
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as reserved:
+        if windows:
+            reserved.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        reserved.bind(("127.0.0.1", 5018))
+        reserved.listen(1)
+        result = subprocess.run(command, cwd=demo, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, encoding="utf-8", errors="replace", timeout=40)
+        if result.returncode == 0 or "SUVDDENT ACADEMIC READY" in result.stdout:
+            raise RuntimeError("Launcher accepted a port held by a separate listener.")
+        if "The synthetic API exited before readiness" not in result.stdout:
+            raise RuntimeError("Busy-port rejection did not come from the isolated API readiness check.")
+    print("Extracted academic package: a separately held API port was rejected.", flush=True)
 
 
 def main():
@@ -67,6 +86,7 @@ def main():
             raise ValueError("Unexpected release revision.")
         command = (["cmd.exe", "/d", "/c", "START_WINDOWS.cmd", "--no-browser", "--diagnostics"] if windows else
                    [sys.executable, str(demo / "run-school-demo.py"), "--no-browser", "--diagnostics"])
+        assert_busy_api_is_rejected(command, demo, windows)
         events = queue.Queue()
         diagnostics = []
         spawn = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if windows else {"start_new_session": True}
