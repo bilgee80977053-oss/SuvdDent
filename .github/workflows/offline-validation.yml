@@ -116,7 +116,7 @@ jobs:
         run: |
           [[ "$ACADEMIC_HEAD" =~ ^[0-9a-f]{40}$ ]]
           [[ "$ACADEMIC_BASE" == 5ed28efeb8a7618951f505368720d9e380221bc9 ]]
-          [[ "$(git show -s --format=%P HEAD)" == "$ACADEMIC_BASE $ACADEMIC_HEAD" ]]
+          [[ "$(git cat-file -p HEAD | sed -n 's/^parent //p' | paste -sd' ' -)" == "$ACADEMIC_BASE $ACADEMIC_HEAD" ]]
           mkdir -p "$RUNNER_TEMP/academic-release"
           python3 mobile/tool/academic_package/package-school-demo.py \
             --web mobile/build/web --fixture "$RUNNER_TEMP/academic-otp-api" \

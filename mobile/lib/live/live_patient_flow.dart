@@ -667,15 +667,22 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
                                       : 1,
                                 ),
                               ),
-                              child: Center(
-                                child: Text(
-                                  index < code.text.length ? '●' : '',
-                                  style: const TextStyle(
-                                    color: AppColors.navy,
-                                    fontSize: 15,
-                                  ),
-                                ),
-                              ),
+                              // Paint the mask without a Unicode font fallback:
+                              // the classroom web build works without CDN access.
+                              child: index < code.text.length
+                                  ? Center(
+                                      child: SizedBox.square(
+                                        key: ValueKey('otp-mask-$index'),
+                                        dimension: 9,
+                                        child: const DecoratedBox(
+                                          decoration: BoxDecoration(
+                                            color: AppColors.navy,
+                                            shape: BoxShape.circle,
+                                          ),
+                                        ),
+                                      ),
+                                    )
+                                  : null,
                             ),
                           ),
                         ],

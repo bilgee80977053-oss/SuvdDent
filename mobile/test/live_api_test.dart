@@ -1085,7 +1085,9 @@ void main() {
       // separators/extra digits before sending to the server.
       await tester.enterText(otp, '00-00 00x9');
       await tester.pumpAndSettle();
-      expect(find.text('●'), findsNWidgets(6));
+      for (var index = 0; index < 6; index++) {
+        expect(find.byKey(ValueKey('otp-mask-$index')), findsOneWidget);
+      }
       await press('Код шалгах');
       expect(verifications, 1);
       expect(find.text('Баталгаажуулах код буруу байна.'), findsOneWidget);
