@@ -2,17 +2,21 @@ import 'package:flutter/material.dart';
 
 import '../app/clinical_widgets.dart';
 
+import 'appointment_success_actions.dart';
 import 'live_flow_controller.dart';
 import 'live_presentation.dart';
 
 class RescheduleAppointmentScreen extends StatelessWidget {
   final LiveFlowController flow;
   final RescheduleDraft draft;
+  final VoidCallback? onSuccessHome, onSuccessAppointments;
 
   const RescheduleAppointmentScreen({
     super.key,
     required this.flow,
     required this.draft,
+    this.onSuccessHome,
+    this.onSuccessAppointments,
   });
 
   @override
@@ -81,14 +85,24 @@ class RescheduleAppointmentScreen extends StatelessWidget {
                               ),
                             ),
                           if (replacement != null) ...[
-                            Semantics(
-                              liveRegion: true,
-                              child: Text(
-                                replacement.status == 'Confirmed'
-                                    ? 'Шинэ цаг баталгаажлаа.'
-                                    : 'Цаг шилжсэн боловч тухайн шинэ захиалга одоо идэвхгүй байна.',
+                            if (replacement.status == 'Confirmed' &&
+                                onSuccessHome != null &&
+                                onSuccessAppointments != null)
+                              AppointmentSuccessActions(
+                                onHome: flow.busy ? null : onSuccessHome,
+                                onAppointments: flow.busy
+                                    ? null
+                                    : onSuccessAppointments,
+                              )
+                            else
+                              Semantics(
+                                liveRegion: true,
+                                child: Text(
+                                  replacement.status == 'Confirmed'
+                                      ? 'Шинэ цаг баталгаажлаа.'
+                                      : 'Цаг шилжсэн боловч тухайн шинэ захиалга одоо идэвхгүй байна.',
+                                ),
                               ),
-                            ),
                             AppointmentDetailsCard(
                               appointment: replacement,
                               doctorName:

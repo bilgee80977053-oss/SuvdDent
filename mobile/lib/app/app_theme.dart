@@ -1,4 +1,7 @@
+import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
+
+import 'midnight_motion.dart';
 
 /// Figma: Nexora Dental Clinical Premium (390 × 844 mobile layouts).
 abstract final class AppColors {
@@ -185,7 +188,19 @@ abstract final class MidnightTheme {
     );
     return ThemeData(
       useMaterial3: true,
-      fontFamily: 'Noto Sans',
+      fontFamily: 'Inter',
+      fontFamilyFallback: const ['Noto Sans'],
+      materialTapTargetSize: MaterialTapTargetSize.padded,
+      pageTransitionsTheme: const PageTransitionsTheme(
+        builders: {
+          TargetPlatform.android: MidnightPageTransitions(),
+          TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+          TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+          TargetPlatform.windows: MidnightPageTransitions(),
+          TargetPlatform.linux: MidnightPageTransitions(),
+          TargetPlatform.fuchsia: MidnightPageTransitions(),
+        },
+      ),
       colorScheme: scheme,
       scaffoldBackgroundColor: c,
       canvasColor: c,

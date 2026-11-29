@@ -40,11 +40,57 @@ AnimationStyle _serviceSheetAnimation(BuildContext context) {
 }
 
 class ClinicalServiceDetails {
+  // Educational topics are not catalog records. Resolve only an exact name
+  // or a documented alias; ambiguity must never auto-select a service.
+  static BookingService? catalogMatch(
+    String topic,
+    Iterable<BookingService> services,
+  ) {
+    String normalize(String value) =>
+        value.toLowerCase().trim().replaceAll(RegExp(r'\s+'), ' ');
+    const aliases = <String, Set<String>>{
+      'шүд, буйлны үзлэг': {
+        'шүдний үзлэг',
+        'ерөнхий үзлэг',
+        'анхан шатны үзлэг',
+        'үзлэг',
+      },
+      'шүдний чулуу, өнгөр цэвэрлэгээ': {
+        'шүдний чулуу цэвэрлэгээ',
+        'шүдний чулуу авах',
+        'шүд цэвэрлэгээ',
+        'шүдний цэвэрлэгээ',
+        'цэвэрлэгээ',
+      },
+      'цоорлын эмчилгээ, ломбо': {
+        'цоорлын эмчилгээ',
+        'шүдний цоорлын эмчилгээ',
+        'шүдний ломбо',
+        'ломбо',
+      },
+    };
+    final selected = normalize(topic);
+    final family = aliases.entries
+        .where(
+          (entry) => entry.key == selected || entry.value.contains(selected),
+        )
+        .firstOrNull;
+    final matches = services.where((service) {
+      final name = normalize(service.name);
+      return name == selected ||
+          (family != null &&
+              (family.key == name || family.value.contains(name)));
+    });
+    return matches.length == 1 ? matches.single : null;
+  }
+
   static Future<void> show(
     BuildContext context, {
     required String category,
     BookingService? service,
     bool isAcademic = false,
+    String bookLabel = 'Энэ үйлчилгээгээр цаг захиалах',
+    String? unavailableBookingMessage,
     VoidCallback? onBook,
   }) => showModalBottomSheet<void>(
     context: context,
@@ -175,6 +221,14 @@ class ClinicalServiceDetails {
                 ],
               ),
             ),
+            if (unavailableBookingMessage != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
+                child: Text(
+                  unavailableBookingMessage,
+                  style: Theme.of(sheetContext).textTheme.bodySmall,
+                ),
+              ),
             Container(
               decoration: BoxDecoration(
                 color: colors.surfaceContainer,
@@ -192,7 +246,7 @@ class ClinicalServiceDetails {
                             onBook();
                           },
                           icon: const Icon(Icons.calendar_month_outlined),
-                          label: const Text('Энэ үйлчилгээгээр цаг захиалах'),
+                          label: Text(bookLabel),
                         )
                       : OutlinedButton(
                           onPressed: () => Navigator.of(sheetContext).pop(),

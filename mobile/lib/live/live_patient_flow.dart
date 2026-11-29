@@ -6,7 +6,9 @@ import 'package:flutter/services.dart';
 
 import '../app/app_theme.dart';
 import '../app/clinical_widgets.dart';
+import '../app/form_accessibility.dart';
 import '../app/midnight_auth.dart';
+import '../app/midnight_motion.dart';
 import 'dental_api.dart';
 import 'live_flow_controller.dart';
 import 'models.dart';
@@ -14,6 +16,7 @@ import 'live_presentation.dart';
 import 'notification_settings_screen.dart';
 import 'clinical_service_details.dart';
 import 'appointment_detail_screen.dart';
+import 'appointment_success_actions.dart';
 import 'dental_knowledge.dart';
 import 'payment_estimate_screen.dart';
 import 'patient_invoice_review.dart';
@@ -42,7 +45,7 @@ enum _PatientSection { home, booking, appointments, profile }
 class _LivePatientFlowState extends State<LivePatientFlow> {
   late final LiveFlowController flow;
   final historyScroll = ScrollController();
-  int? reviewBookingId;
+  int? reviewBookingId, _pendingTreatmentId;
 
   InvoiceReviewReader? get reviewReader =>
       kReleaseMode || flow.session == null ? null : widget.invoiceReviewReader;
@@ -54,6 +57,11 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
       phone = TextEditingController(),
       code = TextEditingController();
   final otpFocus = FocusNode();
+  final _authFields = <TextEditingController, FocusNode>{};
+
+  FocusNode _authFocus(TextEditingController controller) =>
+      _authFields.putIfAbsent(controller, FocusNode.new);
+
   final authKey = GlobalKey<FormState>(),
       profileKey = GlobalKey<FormState>(),
       verifyKey = GlobalKey<FormState>();
@@ -105,6 +113,7 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
   void onChange() {
     if (flow.session == null) reviewBookingId = null;
     if (flow.session == null && flow.step == 0) {
+      _pendingTreatmentId = null;
       landedAfterLogin = false;
       showMidnightOnboarding = false;
       for (final field in [
@@ -149,6 +158,10 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
     flow.dispose();
     historyScroll.dispose();
     otpFocus.dispose();
+    for (final focus in _authFields.values) {
+      focus.dispose();
+    }
+
     for (final c in [
       identifier,
       password,
@@ -172,6 +185,10 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
     bool secret = false,
     bool optional = false,
     TextInputType? keyboard,
+    TextCapitalization capitalization = TextCapitalization.none,
+    Iterable<String>? autofillHints,
+    TextEditingController? next,
+    VoidCallback? submit,
     String? Function(String)? validate,
   }) => Padding(
     padding: const EdgeInsets.only(bottom: 16),
@@ -182,6 +199,22 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
       autocorrect: !secret,
       enableSuggestions: !secret,
       keyboardType: keyboard,
+      textCapitalization: capitalization,
+      autofillHints: autofillHints,
+      focusNode: autofillHints != null ? _authFocus(controller) : null,
+      textInputAction: next != null
+          ? TextInputAction.next
+          : submit != null
+          ? TextInputAction.done
+          : null,
+      onFieldSubmitted: next != null
+          ? (_) => _authFocus(next).requestFocus()
+          : submit != null
+          ? (_) => submit()
+          : null,
+      autovalidateMode: usesMidnightAuth && autofillHints != null
+          ? AutovalidateMode.onUnfocus
+          : AutovalidateMode.disabled,
       style: usesMidnightAuth
           ? const TextStyle(color: MidnightAuthColors.ink)
           : null,
@@ -291,144 +324,186 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
     }
   }
 
+  Future<void> submitAuthForm() async {
+    if (flow.busy ||
+        !validateAndRevealFirstError(
+          authKey.currentState,
+          (c) => _authFields[c],
+        )) {
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    final secret = password.text;
+    if (registering) {
+      openEmailReview();
+    } else {
+      if (visiblePasswords.contains(password)) {
+        setState(() => visiblePasswords.remove(password));
+      }
+      await flow.login(identifier.text.trim(), secret);
+      if (mounted) password.clear();
+    }
+  }
+
   Widget auth() => Card(
-    child: Padding(
-      padding: const EdgeInsets.all(16),
-      child: Form(
-        key: authKey,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SegmentedButton<bool>(
-              direction: MediaQuery.textScalerOf(context).scale(14) >= 22
-                  ? Axis.vertical
-                  : Axis.horizontal,
-              segments: const [
-                ButtonSegment(value: false, label: Text('Нэвтрэх')),
-                ButtonSegment(value: true, label: Text('Бүртгүүлэх')),
-              ],
-              selected: {registering},
-              onSelectionChanged: flow.busy
-                  ? null
-                  : (v) => setState(() {
-                      registering = v.first;
-                      recoveringEmail = false;
-                      password.clear();
-                      confirmPassword.clear();
-                    }),
-            ),
-            const SizedBox(height: 20),
-            if (registering) ...[
-              field(name, 'Овог нэр'),
-              field(
-                phone,
-                'Утасны дугаар',
-                keyboard: TextInputType.phone,
-                validate: (v) =>
-                    RegExp(r'^(?:976)?[0-9]{8}$').hasMatch(v.trim())
+    child: AutofillGroup(
+      onDisposeAction: AutofillContextAction.cancel,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Form(
+          key: authKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SegmentedButton<bool>(
+                direction: MediaQuery.textScalerOf(context).scale(14) >= 22
+                    ? Axis.vertical
+                    : Axis.horizontal,
+                segments: const [
+                  ButtonSegment(value: false, label: Text('Нэвтрэх')),
+                  ButtonSegment(value: true, label: Text('Бүртгүүлэх')),
+                ],
+                selected: {registering},
+                onSelectionChanged: flow.busy
                     ? null
-                    : 'Монголын 8 оронтой гар утасны дугаар оруулна уу.',
+                    : (v) => setState(() {
+                        registering = v.first;
+                        recoveringEmail = false;
+                        password.clear();
+                        confirmPassword.clear();
+                        visiblePasswords.remove(password);
+                        visiblePasswords.remove(confirmPassword);
+                      }),
               ),
+              const SizedBox(height: 20),
+              if (registering) ...[
+                field(
+                  name,
+                  'Овог нэр',
+                  capitalization: TextCapitalization.words,
+                  autofillHints: const [AutofillHints.name],
+                  next: phone,
+                ),
+                field(
+                  phone,
+                  'Утасны дугаар',
+                  keyboard: TextInputType.phone,
+                  autofillHints: const [AutofillHints.telephoneNumberNational],
+                  next: email,
+                  validate: (v) =>
+                      RegExp(r'^(?:976)?[0-9]{8}$').hasMatch(v.trim())
+                      ? null
+                      : 'Монголын 8 оронтой гар утасны дугаар оруулна уу.',
+                ),
+                field(
+                  email,
+                  'Имэйл хаяг',
+                  keyboard: TextInputType.emailAddress,
+                  autofillHints: const [AutofillHints.email],
+                  next: password,
+                  validate: (v) =>
+                      RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(v.trim())
+                      ? null
+                      : 'Имэйл хаягаа шалгана уу.',
+                ),
+              ] else
+                field(
+                  identifier,
+                  'Имэйл эсвэл утас',
+                  keyboard: TextInputType.emailAddress,
+                  autofillHints: const [AutofillHints.username],
+                  next: password,
+                ),
               field(
-                email,
-                'Имэйл хаяг',
-                keyboard: TextInputType.emailAddress,
-                validate: (v) =>
-                    RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(v.trim())
-                    ? null
-                    : 'Имэйл хаягаа шалгана уу.',
-              ),
-            ] else
-              field(
-                identifier,
-                'Имэйл эсвэл утас',
-                keyboard: TextInputType.emailAddress,
-              ),
-            field(
-              password,
-              'Нууц үг',
-              secret: true,
-              validate: (v) => registering && v.length < 8
-                  ? 'Нууц үг 8-аас доошгүй тэмдэгт байна.'
-                  : null,
-            ),
-            if (registering)
-              field(
-                confirmPassword,
-                'Нууц үг давтах',
+                password,
+                'Нууц үг',
                 secret: true,
-                validate: (v) =>
-                    v == password.text ? null : 'Хоёр нууц үг таарахгүй байна.',
+                keyboard: TextInputType.visiblePassword,
+                autofillHints: registering
+                    ? const [AutofillHints.newPassword]
+                    : const [AutofillHints.password],
+                next: registering ? confirmPassword : null,
+                submit: registering ? null : submitAuthForm,
+                validate: (v) => registering && v.length < 8
+                    ? 'Нууц үг 8-аас доошгүй тэмдэгт байна.'
+                    : null,
               ),
-            button(registering ? 'Бүртгэл үүсгэх' : 'Нэвтрэх', () async {
-              if (!authKey.currentState!.validate()) return;
-              final secret = password.text;
-              if (registering) {
-                openEmailReview();
-              } else {
-                await flow.login(identifier.text.trim(), secret);
-                if (mounted) password.clear();
-              }
-            }),
-            if (flow.registration != null && emailCodeAccepted)
-              button('Ирсэн кодыг оруулах', returnToOtp, secondary: true),
-            if (!registering)
+              if (registering)
+                field(
+                  confirmPassword,
+                  'Нууц үг давтах',
+                  secret: true,
+                  keyboard: TextInputType.visiblePassword,
+                  autofillHints: const [AutofillHints.newPassword],
+                  submit: submitAuthForm,
+                  validate: (v) => v == password.text
+                      ? null
+                      : 'Хоёр нууц үг таарахгүй байна.',
+                ),
               button(
-                recoveringEmail
-                    ? 'Имэйл баталгаажуулалтыг хаах'
-                    : 'Баталгаажуулах имэйл ирээгүй юу?',
-                () => setState(() {
-                  recoveringEmail = !recoveringEmail;
-                  if (recoveringEmail && identifier.text.contains('@')) {
-                    email.text = identifier.text.trim();
+                registering ? 'Бүртгэл үүсгэх' : 'Нэвтрэх',
+                submitAuthForm,
+              ),
+              if (flow.registration != null && emailCodeAccepted)
+                button('Ирсэн кодыг оруулах', returnToOtp, secondary: true),
+              if (!registering)
+                button(
+                  recoveringEmail
+                      ? 'Имэйл баталгаажуулалтыг хаах'
+                      : 'Баталгаажуулах имэйл ирээгүй юу?',
+                  () => setState(() {
+                    recoveringEmail = !recoveringEmail;
+                    if (recoveringEmail && identifier.text.contains('@')) {
+                      email.text = identifier.text.trim();
+                    }
+                  }),
+                  secondary: true,
+                ),
+              if (!registering && recoveringEmail) ...[
+                const Text(
+                  'Өмнө бүртгүүлсэн имэйлээ оруулаад баталгаажуулах '
+                  'кодыг дахин хүснэ үү. Имэйл үйлчилгээ ажиллахгүй бол '
+                  'код ирэхгүй, бүртгэл идэвхжихгүй. '
+                  'Шинэ бүртгэл тасалдсан бол Бүртгүүлэх хэсэгт анх '
+                  'оруулсан мэдээллээрээ үргэлжлүүлнэ үү.',
+                ),
+                const SizedBox(height: 12),
+                field(
+                  email,
+                  'Бүртгүүлсэн имэйл',
+                  keyboard: TextInputType.emailAddress,
+                ),
+                button('Баталгаажуулах код дахин илгээх', () async {
+                  final address = email.text.trim();
+                  if (!address.contains('@')) {
+                    return;
+                  }
+                  await flow.resendRegistrationCode(address);
+                }, secondary: true),
+                field(
+                  code,
+                  widget.settings.isAcademic
+                      ? 'Серверийн цонхонд гарсан 6 оронтой код'
+                      : 'Имэйлээр ирсэн 6 оронтой код',
+                  keyboard: TextInputType.number,
+                ),
+                button('Имэйлээр бүртгэлээ баталгаажуулах', () async {
+                  final address = email.text.trim();
+                  final pin = code.text.trim();
+                  if (!address.contains('@') ||
+                      pin.length != 6 ||
+                      int.tryParse(pin) == null) {
+                    return;
+                  }
+                  await flow.verifyRegistrationEmail(address, pin);
+                  if (mounted && flow.error == null) {
+                    code.clear();
+                    setState(() => recoveringEmail = false);
                   }
                 }),
-                secondary: true,
-              ),
-            if (!registering && recoveringEmail) ...[
-              const Text(
-                'Өмнө бүртгүүлсэн имэйлээ оруулаад баталгаажуулах '
-                'кодыг дахин хүснэ үү. Имэйл үйлчилгээ ажиллахгүй бол '
-                'код ирэхгүй, бүртгэл идэвхжихгүй. '
-                'Шинэ бүртгэл тасалдсан бол Бүртгүүлэх хэсэгт анх '
-                'оруулсан мэдээллээрээ үргэлжлүүлнэ үү.',
-              ),
-              const SizedBox(height: 12),
-              field(
-                email,
-                'Бүртгүүлсэн имэйл',
-                keyboard: TextInputType.emailAddress,
-              ),
-              button('Баталгаажуулах код дахин илгээх', () async {
-                final address = email.text.trim();
-                if (!address.contains('@')) {
-                  return;
-                }
-                await flow.resendRegistrationCode(address);
-              }, secondary: true),
-              field(
-                code,
-                widget.settings.isAcademic
-                    ? 'Серверийн цонхонд гарсан 6 оронтой код'
-                    : 'Имэйлээр ирсэн 6 оронтой код',
-                keyboard: TextInputType.number,
-              ),
-              button('Имэйлээр бүртгэлээ баталгаажуулах', () async {
-                final address = email.text.trim();
-                final pin = code.text.trim();
-                if (!address.contains('@') ||
-                    pin.length != 6 ||
-                    int.tryParse(pin) == null) {
-                  return;
-                }
-                await flow.verifyRegistrationEmail(address, pin);
-                if (mounted && flow.error == null) {
-                  code.clear();
-                  setState(() => recoveringEmail = false);
-                }
-              }),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     ),
@@ -864,41 +939,140 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
               ),
               field(name, 'Овог нэр'),
               field(phone, 'Утас', keyboard: TextInputType.phone),
-              button('Миний профайл үүсгэх', () {
+              button('Миний профайл үүсгэх', () async {
                 if (profileKey.currentState!.validate()) {
-                  flow.createProfile(name.text.trim(), phone.text.trim());
+                  final session = flow.session;
+                  await flow.createProfile(name.text.trim(), phone.text.trim());
+                  if (mounted && identical(flow.session, session)) {
+                    await continueSelectedTreatment();
+                  }
                 }
               }),
             ],
           ),
         ),
-      button(
-        'Профайлыг шинэчлэх',
-        () => flow.loadProfile(advance: !showProfile),
-        secondary: true,
-      ),
+      button('Профайлыг шинэчлэх', () async {
+        final session = flow.session;
+        await flow.loadProfile(advance: !showProfile);
+        if (mounted && identical(flow.session, session)) {
+          await continueSelectedTreatment();
+        }
+      }, secondary: true),
       button('Мэдэгдлийн тохиргоо', openNotificationSettings, secondary: true),
     ],
   );
-  void openEducationalInfo(String category) {
-    ClinicalServiceDetails.show(
+  Future<void> openEducationalInfo(String category) async {
+    if (widget.settings.isFunctionalLocal && flow.busy) return;
+    final session = flow.session;
+    BookingService? service;
+    String? unavailable;
+    if (widget.settings.isFunctionalLocal && session != null && !flow.busy) {
+      final originalSection = section;
+      final api = flow.api;
+      await flow.loadServices(advance: false);
+      if (!mounted ||
+          !identical(flow.session, session) ||
+          !identical(flow.api, api) ||
+          section != originalSection) {
+        return;
+      }
+      if (flow.error == null) {
+        service = ClinicalServiceDetails.catalogMatch(category, flow.services);
+        if (service == null) {
+          unavailable =
+              'Энэ эмчилгээний цагийг шууд захиалах боломжгүй. '
+              'Үйлчилгээний жагсаалтаас шалгана уу.';
+        }
+      } else {
+        unavailable =
+            'Үйлчилгээний жагсаалтыг шинэчилж чадсангүй. '
+            'Түр хүлээгээд дахин оролдоно уу.';
+      }
+    }
+    if (!mounted) return;
+    final selected = service;
+    await ClinicalServiceDetails.show(
       context,
       category: category,
+      service: selected,
       isAcademic: widget.settings.isAcademic,
+      bookLabel: 'Эмчилгээний цаг захиалах',
+      unavailableBookingMessage: flow.uncertainBooking
+          ? 'Шинэ цаг захиалахын өмнө өмнөх хүсэлтийн үр дүнг шалгана уу.'
+          : unavailable,
+      onBook: selected == null || session == null || flow.uncertainBooking
+          ? null
+          : () => startSelectedTreatment(selected, session),
     );
+  }
+
+  Future<void> startSelectedTreatment(
+    BookingService service,
+    AuthSession session,
+  ) async {
+    if (!mounted ||
+        flow.busy ||
+        flow.uncertainBooking ||
+        !identical(flow.session, session)) {
+      return;
+    }
+    _pendingTreatmentId = service.id;
+    selectSection(_PatientSection.booking);
+    if (flow.patient == null) {
+      await flow.loadProfile();
+      if (!mounted || !identical(flow.session, session)) return;
+    }
+    await continueSelectedTreatment();
+  }
+
+  Future<void> continueSelectedTreatment() async {
+    final id = _pendingTreatmentId;
+    if (id == null ||
+        flow.session == null ||
+        flow.patient == null ||
+        flow.busy ||
+        flow.uncertainBooking ||
+        section != _PatientSection.booking) {
+      return;
+    }
+    _pendingTreatmentId = null;
+    final service = flow.services.where((s) => s.id == id).firstOrNull;
+    if (service == null) {
+      await flow.loadServices();
+      return;
+    }
+    if (flow.appointment != null) flow.newBooking();
+    if (flow.service?.id == id && flow.step >= 5) return;
+    flow.step = 4;
+    flow.selectService(service);
+    await flow.loadDoctors();
   }
 
   void openServiceInfo(BookingService s) {
     if (flow.busy || flow.uncertainBooking) return;
+    final session = flow.session;
+    final midnight = widget.settings.isFunctionalLocal;
     ClinicalServiceDetails.show(
       context,
       category: s.name,
       service: s,
       isAcademic: widget.settings.isAcademic,
+      bookLabel: midnight
+          ? 'Эмчилгээний цаг захиалах'
+          : 'Энэ үйлчилгээгээр цаг захиалах',
       onBook: () {
-        if (!mounted || flow.busy || flow.uncertainBooking) return;
-        flow.selectService(s);
-        flow.loadDoctors();
+        if (!mounted ||
+            flow.busy ||
+            flow.uncertainBooking ||
+            !identical(flow.session, session)) {
+          return;
+        }
+        if (midnight && session != null) {
+          startSelectedTreatment(s, session);
+        } else {
+          flow.selectService(s);
+          flow.loadDoctors();
+        }
       },
     );
   }
@@ -909,6 +1083,7 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
       MaterialPageRoute<void>(
         builder: (context) => PaymentEstimateScreen(
           api: flow.api,
+          sessionFlow: flow,
           appointment: appointment,
           allowEstimateEmail: !flow.api.settings.isAcademic,
         ),
@@ -1136,16 +1311,26 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       if (flow.appointment != null) ...[
-        Text(
-          flow.appointment!.status == 'Confirmed'
-              ? 'Захиалга амжилттай үүслээ.'
-              : 'Энэ захиалга одоо идэвхгүй байна.',
-          style: const TextStyle(fontWeight: FontWeight.bold),
-        ),
+        if (widget.settings.isFunctionalLocal &&
+            flow.appointment!.status == 'Confirmed')
+          AppointmentSuccessActions(
+            onHome: flow.busy ? null : openHome,
+            onAppointments: flow.busy ? null : openHistory,
+          )
+        else
+          Text(
+            flow.appointment!.status == 'Confirmed'
+                ? 'Захиалга амжилттай үүслээ.'
+                : 'Энэ захиалга одоо идэвхгүй байна.',
+            style: const TextStyle(fontWeight: FontWeight.bold),
+          ),
         details(flow.appointment!),
         button('Төлбөрийн дэлгэрэнгүй', () => openPayment(flow.appointment!)),
-        button('Миний захиалгуудыг харах', openHistory),
-        button('Нүүр хуудас руу буцах', openHome, secondary: true),
+        if (!widget.settings.isFunctionalLocal ||
+            flow.appointment!.status != 'Confirmed') ...[
+          button('Миний захиалгуудыг харах', openHistory),
+          button('Нүүр хуудас руу буцах', openHome, secondary: true),
+        ],
         button('Шинэ захиалга', flow.newBooking, secondary: true),
       ] else if (flow.conflict) ...[
         const Text(
@@ -1177,11 +1362,14 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
       ],
     ],
   );
-  Future<void> confirmCancellation(Appointment value) async {
+  Future<bool> confirmCancellation(
+    Appointment value, {
+    BuildContext? origin,
+  }) async {
     final activeApi = flow.api;
     final activeSession = flow.session;
     final confirmed = await showDialog<bool>(
-      context: context,
+      context: origin ?? context,
       builder: (context) => AlertDialog(
         title: const Text('Захиалга цуцлах уу?'),
         content: Text(
@@ -1204,25 +1392,69 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
         flow.api != activeApi ||
         flow.session != activeSession ||
         flow.busy) {
-      return;
+      return false;
     }
     // Bring loading/result feedback into view after confirming a card near the
     // bottom of a long history page.
     if (historyScroll.hasClients) historyScroll.jumpTo(0);
     await flow.cancelAppointment(value);
+    return true;
   }
 
-  void openReschedule(Appointment source, {bool resume = false}) {
-    if (flow.busy || flow.session == null) return;
-    if (!resume && !flow.beginReschedule(source)) return;
+  Future<bool> openReschedule(
+    Appointment source, {
+    bool resume = false,
+    BuildContext? origin,
+  }) async {
+    if (flow.busy || flow.session == null) return false;
+    if (!resume && !flow.beginReschedule(source)) return false;
     final draft = flow.reschedule;
-    if (draft == null || draft.source.id != source.id) return;
-    Navigator.of(context).push(
+    if (draft == null || draft.source.id != source.id) return false;
+    final session = flow.session;
+    final navigator = Navigator.of(origin ?? context);
+    final originRoute = origin == null ? null : ModalRoute.of(origin);
+    void closeRoutesOnSuccess(BuildContext routeContext) {
+      Navigator.of(routeContext).pop();
+      if (originRoute?.isCurrent == true) navigator.pop();
+    }
+
+    final pushed = navigator.push(
       MaterialPageRoute<void>(
-        builder: (_) => RescheduleAppointmentScreen(flow: flow, draft: draft),
+        builder: (routeContext) => RescheduleAppointmentScreen(
+          flow: flow,
+          draft: draft,
+          onSuccessHome: !widget.settings.isFunctionalLocal
+              ? null
+              : () {
+                  if (!mounted ||
+                      !identical(flow.session, session) ||
+                      flow.busy ||
+                      !routeContext.mounted ||
+                      ModalRoute.of(routeContext)?.isCurrent != true) {
+                    return;
+                  }
+                  closeRoutesOnSuccess(routeContext);
+                  openHome();
+                },
+          onSuccessAppointments: !widget.settings.isFunctionalLocal
+              ? null
+              : () {
+                  if (!mounted ||
+                      !identical(flow.session, session) ||
+                      flow.busy ||
+                      !routeContext.mounted ||
+                      ModalRoute.of(routeContext)?.isCurrent != true) {
+                    return;
+                  }
+                  closeRoutesOnSuccess(routeContext);
+                  openHistory();
+                },
+        ),
       ),
     );
-    if (!resume) flow.loadRescheduleSlots();
+    if (!resume) unawaited(flow.loadRescheduleSlots());
+    await pushed;
+    return draft.replacement != null;
   }
 
   void loadHistoryPage(int page) {
@@ -1237,6 +1469,10 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
         builder: (_) => AppointmentDetailScreen(
           flow: flow,
           appointmentId: appointmentId,
+          onCancel: (value, origin) =>
+              confirmCancellation(value, origin: origin),
+          onReschedule: (value, origin) =>
+              openReschedule(value, origin: origin),
         ),
       ),
     );
@@ -1862,7 +2098,24 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
                       MediaQuery.sizeOf(context).width < 400 ? 16 : 24,
                       30,
                     ),
-                    children: [pageContent()],
+                    children: [
+                      if (widget.settings.isFunctionalLocal)
+                        TweenAnimationBuilder<double>(
+                          duration: clinicalMotion(context, MidnightMotion.tab),
+                          curve: MidnightMotion.curve,
+                          tween: Tween(
+                            begin: clinicalMotion(context) == Duration.zero
+                                ? 1
+                                : .94,
+                            end: 1,
+                          ),
+                          builder: (context, opacity, child) =>
+                              Opacity(opacity: opacity, child: child),
+                          child: pageContent(),
+                        )
+                      else
+                        pageContent(),
+                    ],
                   ),
           ),
         ),

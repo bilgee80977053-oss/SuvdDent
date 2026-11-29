@@ -233,7 +233,7 @@ void main() {
         await press('Миний профайлыг авах');
         await press('Үйлчилгээ авах');
         await tap(find.text('Тест үйлчилгээ'));
-        await press('Энэ үйлчилгээгээр цаг захиалах');
+        await press('Эмчилгээний цаг захиалах');
         await tap(find.text('Тест эмч'));
         await press('Огноо, цаг сонгох');
         await tap(find.text('09:00'));
@@ -254,7 +254,7 @@ void main() {
 
         await press('Захиалга баталгаажуулах');
         if (initiallyUncertain) {
-          expect(find.text('Захиалга амжилттай үүслээ.'), findsNothing);
+          expect(find.text('Таны захиалга баталгаажлаа!'), findsNothing);
           await tab('Нүүр');
           await tab('Захиалга');
           expect(requests, hasLength(1));
@@ -265,14 +265,15 @@ void main() {
           expect(requests, hasLength(1));
         }
 
-        expect(find.text('Захиалга амжилттай үүслээ.'), findsOneWidget);
-        await press('Миний захиалгуудыг харах');
+        expect(find.text('Таны захиалга баталгаажлаа!'), findsOneWidget);
+        expect(find.text('Та нүүр хэсэг рүү буцах уу?'), findsOneWidget);
+        await tap(find.widgetWithText(OutlinedButton, 'Миний цагуудыг харах'));
         expect(activeTab(), 2);
         expect(find.text('Захиалгын дугаар: №41'), findsOneWidget);
         await tap(find.byTooltip('Буцах'));
         expect(activeTab(), 1);
-        expect(find.text('Захиалга амжилттай үүслээ.'), findsOneWidget);
-        await tab('Нүүр');
+        expect(find.text('Таны захиалга баталгаажлаа!'), findsOneWidget);
+        await press('Нүүр хэсэг рүү буцах');
         expect(activeTab(), 0);
         expect(find.text('Таны захиалга баталгаажсан'), findsOneWidget);
         await tap(find.byTooltip('Гарах / Эмнэлэг дахин сонгох'));

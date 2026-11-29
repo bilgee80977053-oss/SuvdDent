@@ -1,21 +1,28 @@
 import 'package:flutter/material.dart';
 
+import '../app/clinical_widgets.dart';
+
 import 'dental_api.dart';
 import 'live_flow_controller.dart';
 import 'live_presentation.dart';
 import 'models.dart';
+import 'payment_estimate_screen.dart';
 
-/// Displays a fresh same-owner read. It never uses a history row as content
-/// and never sends a write or assumes an appointment's current status.
+/// Displays a fresh same-owner read and refreshes after an explicit action.
+/// Mutations stay in the shared patient controller and confirmation routes.
 class AppointmentDetailScreen extends StatefulWidget {
   const AppointmentDetailScreen({
     super.key,
     required this.flow,
     required this.appointmentId,
+    this.onCancel,
+    this.onReschedule,
   });
 
   final LiveFlowController flow;
   final int appointmentId;
+  final Future<bool> Function(Appointment, BuildContext)? onCancel,
+      onReschedule;
 
   @override
   State<AppointmentDetailScreen> createState() =>
@@ -27,6 +34,8 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
   late final AuthSession? _session;
   Appointment? _appointment;
   bool _loading = false, _unavailable = false, _failed = false;
+  bool _acting = false;
+  String? _feedback;
 
   bool get _validSession =>
       _session != null &&
@@ -50,7 +59,24 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
       _loading = false;
       _failed = false;
       _unavailable = true;
+      _feedback = null;
     });
+  }
+
+  Future<void> _perform(Future<bool> Function() action) async {
+    if (!_validSession || _acting || widget.flow.busy) return;
+    setState(() {
+      _acting = true;
+      _feedback = null;
+    });
+    try {
+      final refresh = await action();
+      if (!mounted || !_validSession || !refresh) return;
+      setState(() => _feedback = widget.flow.error ?? widget.flow.notice);
+      if (ModalRoute.of(context)?.isCurrent == true) await _load();
+    } finally {
+      if (mounted) setState(() => _acting = false);
+    }
   }
 
   Future<void> _load() async {
@@ -95,7 +121,15 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
   Widget build(BuildContext context) {
     final canView = _validSession;
     return Scaffold(
-      appBar: AppBar(title: const Text('Захиалгын мэдээлэл')),
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        leading: IconButton(
+          tooltip: 'Буцах',
+          onPressed: _acting ? null : () => Navigator.maybePop(context),
+          icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 19),
+        ),
+        title: const Text('Захиалгын мэдээлэл'),
+      ),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
@@ -124,11 +158,62 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
                     onPressed: _load,
                     child: const Text('Дахин оролдох'),
                   ),
-                ] else if (_appointment case final value?)
+                ] else if (_appointment case final value?) ...[
                   AppointmentDetailsCard(appointment: value),
+                  if (_feedback != null)
+                    Semantics(liveRegion: true, child: Text(_feedback!)),
+                  if (widget.onReschedule case final move?)
+                    if (widget.flow.canReschedule(value))
+                      MidnightPress(
+                        enabled: !_acting,
+                        child: FilledButton(
+                          onPressed: _acting
+                              ? null
+                              : () => _perform(() => move(value, context)),
+                          child: const Text('Захиалгын цаг шилжүүлэх'),
+                        ),
+                      ),
+                  if (widget.flow.uncertainCancellations.contains(value.id))
+                    OutlinedButton(
+                      onPressed: _acting
+                          ? null
+                          : () => _perform(() async {
+                              await widget.flow.reconcileCancellation(value.id);
+                              return true;
+                            }),
+                      child: const Text('Цуцлалтын төлөв шалгах'),
+                    ),
+                  if (widget.onCancel case final cancel?)
+                    if (widget.flow.canCancel(value))
+                      TextButton(
+                        onPressed: _acting
+                            ? null
+                            : () => _perform(() => cancel(value, context)),
+                        child: const Text('Захиалга цуцлах'),
+                      ),
+                  OutlinedButton.icon(
+                    onPressed: _acting
+                        ? null
+                        : () {
+                            if (!_validSession) return;
+                            Navigator.of(context).push<void>(
+                              MaterialPageRoute<void>(
+                                builder: (_) => PaymentEstimateScreen(
+                                  api: _api,
+                                  appointment: value,
+                                  sessionFlow: widget.flow,
+                                  allowEstimateEmail: !_api.settings.isAcademic,
+                                ),
+                              ),
+                            );
+                          },
+                    icon: const Icon(Icons.receipt_long_outlined),
+                    label: const Text('Төлбөр / үнийн мэдээлэл'),
+                  ),
+                ],
                 const SizedBox(height: 16),
                 OutlinedButton(
-                  onPressed: () => Navigator.maybePop(context),
+                  onPressed: _acting ? null : () => Navigator.maybePop(context),
                   child: const Text('Миний цагууд руу буцах'),
                 ),
               ],

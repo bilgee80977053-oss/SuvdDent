@@ -144,7 +144,10 @@ abstract final class DentalKnowledge {
   );
 
   static DentalProcedure forService(String name) {
-    final s = name.toLowerCase();
+    final s = name.toLowerCase().trim();
+    for (final procedure in overview) {
+      if (s == procedure.name.toLowerCase()) return procedure;
+    }
     if (s.contains('агт')) return overview[5];
     if (s.contains('сув') || s.contains('мэдрэл')) return overview[3];
     if (s.contains('имплант') || s.contains('суулгац')) return overview[9];
@@ -154,8 +157,8 @@ abstract final class DentalKnowledge {
     if (s.contains('бүрээс') || s.contains('гүүр')) return overview[6];
     if (s.contains('хүүх')) return overview[7];
     if (s.contains('ломбо') || s.contains('цоор') || s.contains('эмчил')) return overview[2];
-    if (s.contains('ав') || s.contains('сугал')) return overview[4];
     if (s.contains('цэвэр') || s.contains('чулуу') || s.contains('өнгөр')) return overview[1];
+    if (s.contains('авах') || s.contains('сугал')) return overview[4];
     if (s.contains('үзлэг') || s.contains('онош')) return overview[0];
     return otherProcedure;
   }

@@ -2,9 +2,9 @@ name: SuvdDent Midnight release validation
 
 'on':
   pull_request:
-    branches: [dot/gmail-functional]
+    branches: [dot/gmail-functional, feature/suvd-dent-premium-ui-ux]
   push:
-    branches: [feature/suvd-dent-premium-ui-ux]
+    branches: [feature/suvd-dent-premium-ui-ux, feature/suvd-dent-midnight-v2]
 
 permissions:
   contents: read
@@ -19,14 +19,17 @@ jobs:
     if: >-
       github.repository == 'bilgee80977053-oss/SuvdDent' &&
       (github.event_name == 'push' ||
-      (github.head_ref == 'feature/suvd-dent-premium-ui-ux' &&
-      github.event.pull_request.head.repo.full_name == github.repository))
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+      ((github.head_ref == 'feature/suvd-dent-premium-ui-ux' && github.base_ref == 'dot/gmail-functional') ||
+      (github.head_ref == 'feature/suvd-dent-midnight-v2' && github.base_ref == 'feature/suvd-dent-premium-ui-ux'))))
     runs-on: ubuntu-24.04
     timeout-minutes: 23
     env:
       FLUTTER_SUPPRESS_ANALYTICS: 'true'
     outputs:
       revision: ${{ steps.revision.outputs.revision }}
+      archive: ${{ steps.revision.outputs.archive }}
+      artifact: ${{ steps.revision.outputs.artifact }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -39,9 +42,25 @@ jobs:
           EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
           EVENT_BASE: ${{ github.event.pull_request.base.sha }}
           EVENT_KIND: ${{ github.event_name }}
+          RELEASE_BRANCH: ${{ github.head_ref || github.ref_name }}
         run: |
-          pinned=c11bad7c0d4426900a3d16e54e57904da3085a30
-          baseline_tree=2e8bac06b35cbf1c248bc4cc6b4875a6378494ea
+          case "$RELEASE_BRANCH" in
+            feature/suvd-dent-premium-ui-ux)
+              pinned=c11bad7c0d4426900a3d16e54e57904da3085a30
+              baseline_tree=2e8bac06b35cbf1c248bc4cc6b4875a6378494ea
+              archive=SuvdDent_Midnight_Functional_Windows.zip
+              source_archive=SuvdDent_Midnight_Source.zip
+              artifact=SuvdDent-midnight-functional-windows
+              ;;
+            feature/suvd-dent-midnight-v2)
+              pinned=76a0e1db2a24a62dfa8bb17fc9fc48e2482e72c6
+              baseline_tree=0aaa323fc53810c077442e5f1e25ba3a5290d7ac
+              archive=SuvdDent_Midnight_v2_Functional_Windows.zip
+              source_archive=SuvdDent_Midnight_v2_Source.zip
+              artifact=SuvdDent-midnight-v2-functional-windows
+              ;;
+            *) echo "Unapproved Midnight release branch." >&2; exit 1 ;;
+          esac
           [[ "$EXPECTED_HEAD" =~ ^[0-9a-f]{40}$ ]]
           [[ "$(git rev-parse "$pinned^{tree}")" == "$baseline_tree" ]]
           git merge-base --is-ancestor "$pinned" "$EXPECTED_HEAD"
@@ -53,7 +72,12 @@ jobs:
             [[ "$EVENT_KIND" == push && "$(git rev-parse HEAD)" == "$EXPECTED_HEAD" ]]
           fi
           git checkout --detach "$EXPECTED_HEAD"
-          echo "revision=$EXPECTED_HEAD" >> "$GITHUB_OUTPUT"
+          {
+            echo "revision=$EXPECTED_HEAD"
+            echo "archive=$archive"
+            echo "source_archive=$source_archive"
+            echo "artifact=$artifact"
+          } >> "$GITHUB_OUTPUT"
       - name: Install the pinned Flutter SDK
         shell: bash
         env:
@@ -91,6 +115,8 @@ jobs:
         shell: bash
         env:
           EXPECTED_HEAD: ${{ steps.revision.outputs.revision }}
+          RELEASE_ARCHIVE: ${{ steps.revision.outputs.archive }}
+          SOURCE_ARCHIVE: ${{ steps.revision.outputs.source_archive }}
         run: |
           [[ "$(git rev-parse HEAD)" == "$EXPECTED_HEAD" ]]
           dotnet publish backend/DentalApi/DentalApi.csproj --configuration Release --no-self-contained -p:UseAppHost=false --output "$RUNNER_TEMP/midnight-api"
@@ -98,13 +124,13 @@ jobs:
           mkdir -p "$RUNNER_TEMP/midnight-release"
           python3 mobile/tool/functional_package/package-functional-windows.py \
             --web mobile/build/web --runtime "$RUNNER_TEMP/midnight-api" --launcher-runtime "$RUNNER_TEMP/midnight-launcher" \
-            --midnight-guide --revision "$EXPECTED_HEAD" --out "$RUNNER_TEMP/midnight-release/SuvdDent_Midnight_Functional_Windows.zip"
+            --midnight-guide --revision "$EXPECTED_HEAD" --out "$RUNNER_TEMP/midnight-release/$RELEASE_ARCHIVE"
           git archive --format=zip --prefix=SuvdDent_Midnight_Source/ \
-            --output="$RUNNER_TEMP/midnight-release/SuvdDent_Midnight_Source.zip" "$EXPECTED_HEAD"
+            --output="$RUNNER_TEMP/midnight-release/$SOURCE_ARCHIVE" "$EXPECTED_HEAD"
           ( cd "$RUNNER_TEMP/midnight-release" && sha256sum ./*.zip > SHA256SUMS.txt )
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: SuvdDent-midnight-functional-windows
+          name: ${{ steps.revision.outputs.artifact }}
           path: ${{ runner.temp }}/midnight-release
           if-no-files-found: error
           retention-days: 14
@@ -123,7 +149,7 @@ jobs:
           dotnet-version: '10.0.402'
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: SuvdDent-midnight-functional-windows
+          name: ${{ needs.midnight-build.outputs.artifact }}
           path: ${{ runner.temp }}/midnight-release
       - name: Verify exact package, trusted localhost and real Chrome/Edge
         timeout-minutes: 6
@@ -131,12 +157,13 @@ jobs:
         env:
           PYTHONUTF8: '1'
           FUNCTIONAL_HEAD: ${{ needs.midnight-build.outputs.revision }}
+          RELEASE_ARCHIVE: ${{ needs.midnight-build.outputs.archive }}
         run: |
           if (Test-Path Env:NEXORA_PG_TEST_CONNECTION) {
             throw 'Live database opt-in is forbidden.'
           }
           Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue
-          $zip = Join-Path $env:RUNNER_TEMP 'midnight-release/SuvdDent_Midnight_Functional_Windows.zip'
+          $zip = Join-Path $env:RUNNER_TEMP ("midnight-release/" + $env:RELEASE_ARCHIVE)
           $ca = Join-Path $env:RUNNER_TEMP 'functional-ci-localhost.pem'
           if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
             throw 'This certificate trust step is only for an ephemeral GitHub-hosted job.'

@@ -2,7 +2,7 @@ name: Offline validation
 
 'on':
   pull_request:
-    branches: [feature/suvd-dent-backend-completion, 'dot/**']
+    branches: [feature/suvd-dent-backend-completion, feature/suvd-dent-premium-ui-ux, 'dot/**']
   push:
     branches: [feature/suvd-dent-backend-completion]
 

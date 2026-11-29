@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../app/form_accessibility.dart';
+
 import 'live_flow_controller.dart';
 import 'live_presentation.dart' show PatientPageHeading;
 import 'models.dart';
@@ -15,6 +17,10 @@ class ProfileSettingsScreen extends StatefulWidget {
 }
 
 class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
+  final _nameFocus = FocusNode();
+  final _phoneFocus = FocusNode();
+  final _addressFocus = FocusNode();
+
   final _form = GlobalKey<FormState>();
   final _name = TextEditingController();
   final _phone = TextEditingController();
@@ -65,6 +71,9 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
     _name.dispose();
     _phone.dispose();
     _address.dispose();
+    _nameFocus.dispose();
+    _phoneFocus.dispose();
+    _addressFocus.dispose();
     super.dispose();
   }
 
@@ -91,7 +100,16 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
   }
 
   Future<void> _save() async {
-    if (!_canEdit || !_form.currentState!.validate()) return;
+    if (!_canEdit ||
+        !validateAndRevealFirstError(_form.currentState, (controller) {
+          if (identical(controller, _name)) return _nameFocus;
+          if (identical(controller, _phone)) return _phoneFocus;
+          if (identical(controller, _address)) return _addressFocus;
+          return null;
+        })) {
+      return;
+    }
+    FocusScope.of(context).unfocus();
     final session = _originalSession;
     final patientId = _originalPatientId;
     await flow.updateProfile(
@@ -107,156 +125,224 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
         flow.patient?.id != patientId) {
       return;
     }
-    // Success is only reported after the server acknowledges the update.
-    // If the response is lost, refresh the saved profile before retrying.
+    // Only the verified Functional flow returns to the originating Profile.
+    // Failures and ambiguous saves remain in the editor with their safe error.
+    if (flow.api.settings.isFunctionalLocal &&
+        flow.error == null &&
+        flow.notice != null &&
+        ModalRoute.of(context)?.isCurrent == true) {
+      await Navigator.maybePop(context);
+    }
   }
+
+  Widget _saveButton() => FilledButton.icon(
+    onPressed: _canEdit ? _save : null,
+    icon: const Icon(Icons.save_outlined),
+    label: const Text('Өөрчлөлт хадгалах'),
+  );
 
   @override
   Widget build(BuildContext context) {
     if (!_authenticated) {
       return Scaffold(
         appBar: AppBar(title: const Text('Профайлын тохиргоо')),
-        body: const Center(
-          child: Padding(
-            padding: EdgeInsets.all(24),
-            child: Text('Нэвтрэх төлөв өөрчлөгдсөн. Дахин нэвтэрнэ үү.'),
+        body: const SafeArea(
+          child: Center(
+            child: Padding(
+              padding: EdgeInsets.all(24),
+              child: Text('Нэвтрэх төлөв өөрчлөгдсөн. Дахин нэвтэрнэ үү.'),
+            ),
           ),
         ),
       );
     }
+    final functional = flow.api.settings.isFunctionalLocal;
     return Scaffold(
       appBar: AppBar(title: const Text('Профайлын тохиргоо')),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 680),
-            child: ListView(
-              padding: const EdgeInsets.all(22),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const PatientPageHeading(
-                  icon: Icons.person_outline_rounded,
-                  title: 'Миний мэдээлэл',
-                  description:
-                      'Өөрийн эмнэлгийн бүртгэл дэх нэр, холбоо барих утас, '
-                      'төрсөн огноо, хаягаа шинэчилнэ. Утас солих нь '
-                      'тухайн дугаарыг автоматаар баталгаажуулахгүй.',
-                ),
-                const SizedBox(height: 22),
-                Form(
-                  key: _form,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      TextFormField(
-                        controller: _name,
-                        enabled: _canEdit,
-                        maxLength: 120,
-                        textCapitalization: TextCapitalization.words,
-                        decoration: const InputDecoration(
-                          labelText: 'Овог, нэр',
-                          prefixIcon: Icon(Icons.badge_outlined),
+                Expanded(
+                  child: SingleChildScrollView(
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
+                    padding: const EdgeInsets.all(22),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const PatientPageHeading(
+                          icon: Icons.person_outline_rounded,
+                          title: 'Миний мэдээлэл',
+                          description:
+                              'Өөрийн эмнэлгийн бүртгэл дэх нэр, холбоо барих утас, '
+                              'төрсөн огноо, хаягаа шинэчилнэ. Утас солих нь '
+                              'тухайн дугаарыг автоматаар баталгаажуулахгүй.',
                         ),
-                        validator: (value) =>
-                            value == null || value.trim().isEmpty
-                            ? 'Нэрээ оруулна уу.'
-                            : null,
-                      ),
-                      const SizedBox(height: 10),
-                      TextFormField(
-                        controller: _phone,
-                        enabled: _canEdit,
-                        maxLength: 8,
-                        keyboardType: TextInputType.phone,
-                        decoration: const InputDecoration(
-                          labelText: 'Утасны дугаар',
-                          prefixIcon: Icon(Icons.phone_outlined),
-                        ),
-                        validator: (value) =>
-                            value != null &&
-                                RegExp(r'^\d{8}$').hasMatch(value.trim())
-                            ? null
-                            : '8 оронтой утасны дугаар оруулна уу.',
-                      ),
-                      const SizedBox(height: 10),
-                      TextFormField(
-                        controller: _address,
-                        enabled: _canEdit,
-                        maxLength: 250,
-                        maxLines: 2,
-                        decoration: const InputDecoration(
-                          labelText: 'Хаяг (заавал биш)',
-                          prefixIcon: Icon(Icons.location_on_outlined),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      OutlinedButton.icon(
-                        onPressed: _canEdit ? _chooseDate : null,
-                        icon: const Icon(Icons.calendar_today_outlined),
-                        label: Text(
-                          _birthDate != null
-                              ? 'Төрсөн огноо: ${_date(_birthDate!)}'
-                              : 'Төрсөн огноо сонгох (заавал биш)',
-                        ),
-                      ),
-                      if (_birthDateProvided)
-                        TextButton(
-                          onPressed: _canEdit
-                              ? () => setState(() {
-                                  _birthDate = null;
-                                  _birthDateProvided = false;
-                                })
-                              : null,
-                          child: const Text('Төрсөн огноог арилгах'),
-                        ),
-                      const SizedBox(height: 22),
-                      if (flow.busy) ...[
-                        const LinearProgressIndicator(),
-                        const SizedBox(height: 10),
-                        const Text('Хадгалж байна…'),
-                      ],
-                      if (flow.error != null) ...[
-                        Text(
-                          flow.error!,
-                          style: TextStyle(
-                            color: Theme.of(context).colorScheme.error,
+                        const SizedBox(height: 22),
+                        AutofillGroup(
+                          onDisposeAction: AutofillContextAction.cancel,
+                          child: Form(
+                            key: _form,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                TextFormField(
+                                  controller: _name,
+                                  focusNode: _nameFocus,
+                                  autofillHints: const [AutofillHints.name],
+                                  textInputAction: TextInputAction.next,
+                                  onFieldSubmitted: (_) =>
+                                      _phoneFocus.requestFocus(),
+                                  autovalidateMode: AutovalidateMode.onUnfocus,
+                                  enabled: _canEdit,
+                                  maxLength: 120,
+                                  textCapitalization: TextCapitalization.words,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Овог, нэр',
+                                    prefixIcon: Icon(Icons.badge_outlined),
+                                  ),
+                                  validator: (value) =>
+                                      value == null || value.trim().isEmpty
+                                      ? 'Нэрээ оруулна уу.'
+                                      : null,
+                                ),
+                                const SizedBox(height: 10),
+                                TextFormField(
+                                  controller: _phone,
+                                  focusNode: _phoneFocus,
+                                  autofillHints: const [
+                                    AutofillHints.telephoneNumberNational,
+                                  ],
+                                  textInputAction: TextInputAction.next,
+                                  onFieldSubmitted: (_) =>
+                                      _addressFocus.requestFocus(),
+                                  autovalidateMode: AutovalidateMode.onUnfocus,
+                                  enabled: _canEdit,
+                                  maxLength: 8,
+                                  keyboardType: TextInputType.phone,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Утасны дугаар',
+                                    prefixIcon: Icon(Icons.phone_outlined),
+                                  ),
+                                  validator: (value) =>
+                                      value != null &&
+                                          RegExp(r'^\d{8}$')
+                                              .hasMatch(value.trim())
+                                      ? null
+                                      : '8 оронтой утасны дугаар оруулна уу.',
+                                ),
+                                const SizedBox(height: 10),
+                                TextFormField(
+                                  controller: _address,
+                                  focusNode: _addressFocus,
+                                  autofillHints: const [
+                                    AutofillHints.streetAddressLine1,
+                                  ],
+                                  keyboardType: TextInputType.streetAddress,
+                                  textInputAction: TextInputAction.newline,
+                                  enabled: _canEdit,
+                                  maxLength: 250,
+                                  maxLines: 2,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Хаяг (заавал биш)',
+                                    prefixIcon: Icon(
+                                      Icons.location_on_outlined,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+                                OutlinedButton.icon(
+                                  onPressed: _canEdit ? _chooseDate : null,
+                                  icon: const Icon(
+                                    Icons.calendar_today_outlined,
+                                  ),
+                                  label: Text(
+                                    _birthDate != null
+                                        ? 'Төрсөн огноо: ${_date(_birthDate!)}'
+                                        : 'Төрсөн огноо сонгох (заавал биш)',
+                                  ),
+                                ),
+                                if (_birthDateProvided)
+                                  TextButton(
+                                    onPressed: _canEdit
+                                        ? () => setState(() {
+                                            _birthDate = null;
+                                            _birthDateProvided = false;
+                                          })
+                                        : null,
+                                    child: const Text('Төрсөн огноог арилгах'),
+                                  ),
+                                const SizedBox(height: 22),
+                                if (flow.busy) ...[
+                                  const LinearProgressIndicator(),
+                                  const SizedBox(height: 10),
+                                  const Text('Хадгалж байна…'),
+                                ],
+                                if (flow.error != null) ...[
+                                  Semantics(
+                                    liveRegion: true,
+                                    child: Text(
+                                      flow.error!,
+                                      style: TextStyle(
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .error,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 12),
+                                ],
+                                if (flow.notice != null) ...[
+                                  Semantics(
+                                    liveRegion: true,
+                                    child: Text(
+                                      flow.notice!,
+                                      key: const ValueKey(
+                                        'profile-save-status',
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 12),
+                                ],
+                                if (!functional) _saveButton(),
+                                OutlinedButton(
+                                  onPressed: _canEdit
+                                      ? () async {
+                                          await flow.loadProfile(
+                                            advance: false,
+                                          );
+                                          if (mounted &&
+                                              _authenticated &&
+                                              flow.error == null) {
+                                            setState(_loadFields);
+                                          }
+                                        }
+                                      : null,
+                                  child: const Text('Серверээс дахин ачаалах'),
+                                ),
+                                const SizedBox(height: 12),
+                                const Text(
+                                  'Нэвтрэх имэйл, баталгаажуулалт, нууц үг '
+                                  'энэ дэлгэцээс өөрчлөгдөхгүй.',
+                                  style: TextStyle(fontSize: 12),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
-                        const SizedBox(height: 12),
                       ],
-                      if (flow.notice != null) ...[
-                        Text(
-                          flow.notice!,
-                          key: const ValueKey('profile-save-status'),
-                        ),
-                        const SizedBox(height: 12),
-                      ],
-                      FilledButton.icon(
-                        onPressed: _canEdit ? _save : null,
-                        icon: const Icon(Icons.save_outlined),
-                        label: const Text('Өөрчлөлт хадгалах'),
-                      ),
-                      OutlinedButton(
-                        onPressed: _canEdit
-                            ? () async {
-                                await flow.loadProfile();
-                                if (mounted &&
-                                    _authenticated &&
-                                    flow.error == null) {
-                                  setState(_loadFields);
-                                }
-                              }
-                            : null,
-                        child: const Text('Серверээс дахин ачаалах'),
-                      ),
-                      const SizedBox(height: 12),
-                      const Text(
-                        'Нэвтрэх имэйл, баталгаажуулалт, нууц үг '
-                        'энэ дэлгэцээс өөрчлөгдөхгүй.',
-                        style: TextStyle(fontSize: 12),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
+                if (functional)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(22, 8, 22, 12),
+                    child: _saveButton(),
+                  ),
               ],
             ),
           ),
