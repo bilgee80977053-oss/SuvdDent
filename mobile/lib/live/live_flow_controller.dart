@@ -322,19 +322,19 @@ class LiveFlowController extends ChangeNotifier {
     step = 1;
     notice = '${result.message} Нууц үгээрээ нэвтэрнэ үү.';
   });
-  Future<void> loadProfile() => run((current) async {
+  Future<void> loadProfile({bool advance = true}) => run((current) async {
     try {
       final result = await api.profile();
       if (!current()) return;
       patient = result;
       profileMissing = false;
-      step = 3;
+      if (advance) step = 3;
     } on ApiFailure catch (failure) {
       if (failure.status != 404) rethrow;
       if (!current()) return;
       patient = null;
       profileMissing = true;
-      step = 3;
+      if (advance) step = 3;
     }
   });
   Future<void> createProfile(String name, String phone) => run((current) async {

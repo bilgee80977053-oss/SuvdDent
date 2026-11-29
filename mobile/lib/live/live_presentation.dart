@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:timezone/timezone.dart' as tz;
 
-import '../app/app_theme.dart';
 import '../core/widgets/flow_components.dart';
 import 'dental_api.dart';
 import 'live_flow_controller.dart';
@@ -277,6 +276,14 @@ class AppointmentDetailsCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final a = appointment;
+    final colors = Theme.of(context).colorScheme;
+    final confirmed = a.status == 'Confirmed';
+    final statusSurface = confirmed
+        ? colors.primaryContainer
+        : colors.surfaceContainerHighest;
+    final onStatusSurface = confirmed
+        ? colors.onPrimaryContainer
+        : colors.onSurface;
     final doctorLabel = a.doctorName ?? doctorName;
     final serviceLabel = a.serviceName ?? serviceName;
     String date, start, end, zone;
@@ -314,12 +321,41 @@ class AppointmentDetailsCard extends StatelessWidget {
           ),
           DecoratedBox(
             decoration: BoxDecoration(
-              color: a.status == 'Confirmed' ? AppColors.mint : AppColors.paper,
-              borderRadius: BorderRadius.circular(12),
+              color: statusSurface,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: colors.outlineVariant),
             ),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-              child: DetailRow('Захиалгын төлөв', LiveLabels.status(a.status)),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Row(
+                children: [
+                  Icon(
+                    confirmed
+                        ? Icons.event_available_outlined
+                        : Icons.event_busy_outlined,
+                    color: onStatusSurface,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Захиалгын төлөв',
+                          style: TextStyle(color: onStatusSurface),
+                        ),
+                        Text(
+                          LiveLabels.status(a.status),
+                          style: TextStyle(
+                            color: onStatusSurface,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
           const Divider(),
@@ -389,4 +425,68 @@ class BookingTimeSummary extends StatelessWidget {
       ],
     ),
   );
+}
+
+/// A compact semantic header for settings and secondary booking routes. The
+/// active color scheme keeps it appropriate in Midnight and the legacy theme.
+class PatientPageHeading extends StatelessWidget {
+  const PatientPageHeading({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.description,
+  });
+
+  final IconData icon;
+  final String title, description;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: colors.outlineVariant),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: colors.primaryContainer,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(10),
+                child: Icon(icon, color: colors.onPrimaryContainer),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Semantics(
+                    header: true,
+                    child: Text(title, style: theme.textTheme.titleLarge),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    description,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }

@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../app/app_theme.dart';
 import '../app/clinical_widgets.dart' show clinicalMotion;
 import 'dental_knowledge.dart';
 import 'models.dart';
@@ -52,7 +51,7 @@ class ClinicalServiceDetails {
     isScrollControlled: true,
     showDragHandle: true,
     useSafeArea: true,
-    backgroundColor: AppColors.paper,
+    backgroundColor: Theme.of(context).colorScheme.surface,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
     ),
@@ -61,44 +60,55 @@ class ClinicalServiceDetails {
     sheetAnimationStyle: _serviceSheetAnimation(context),
     constraints: const BoxConstraints(maxWidth: 680),
     builder: (sheetContext) {
+      final colors = Theme.of(sheetContext).colorScheme;
       final content = DentalKnowledge.forService(service?.name ?? category);
       return FractionallySizedBox(
         key: const ValueKey('clinical-service-sheet-content'),
         heightFactor: 0.88,
         child: Column(
           children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 0, 18, 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'ҮЙЛЧИЛГЭЭНИЙ ТАНИЛЦУУЛГА',
+                      style: TextStyle(
+                        color: colors.primary,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.5,
+                      ),
+                    ),
+                  ),
+                  if (onBook != null && service != null)
+                    IconButton(
+                      tooltip: 'Танилцуулгыг хаах',
+                      onPressed: () => Navigator.of(sheetContext).pop(),
+                      icon: const Icon(Icons.close_rounded),
+                    ),
+                ],
+              ),
+            ),
             Expanded(
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
                 children: [
-                  Row(
-                    children: [
-                      const Expanded(
-                        child: Text(
-                          'ҮЙЛЧИЛГЭЭНИЙ ТАНИЛЦУУЛГА',
-                          style: TextStyle(
-                            color: AppColors.blue,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 0.5,
-                          ),
-                        ),
-                      ),
-                      if (onBook != null && service != null)
-                        IconButton(
-                          tooltip: 'Танилцуулгыг хаах',
-                          onPressed: () => Navigator.of(sheetContext).pop(),
-                          icon: const Icon(Icons.close_rounded),
-                        ),
-                    ],
-                  ),
                   const SizedBox(height: 10),
-                  Text(service?.name ?? content.name,
-                      style: Theme.of(sheetContext).textTheme.headlineMedium),
+                  Text(
+                    service?.name ?? content.name,
+                    style: Theme.of(sheetContext).textTheme.headlineMedium,
+                  ),
                   const SizedBox(height: 12),
-                  Text(content.summary,
-                      style: const TextStyle(color: AppColors.muted,
-                          fontSize: 14, height: 1.55)),
+                  Text(
+                    content.summary,
+                    style: TextStyle(
+                      color: colors.onSurfaceVariant,
+                      fontSize: 14,
+                      height: 1.55,
+                    ),
+                  ),
                   if (service != null &&
                       service.description.trim().isNotEmpty) ...[
                     const SizedBox(height: 15),
@@ -116,11 +126,17 @@ class ClinicalServiceDetails {
                   for (var i = 0; i < content.steps.length; i++)
                     _StepLine(index: i + 1, text: content.steps[i]),
                   const SizedBox(height: 16),
-                  _CompactInfo(icon: Icons.help_outline_rounded,
-                      heading: 'Хэзээ хэрэгтэй вэ?', text: content.whenUseful),
+                  _CompactInfo(
+                    icon: Icons.help_outline_rounded,
+                    heading: 'Хэзээ хэрэгтэй вэ?',
+                    text: content.whenUseful,
+                  ),
                   const SizedBox(height: 11),
-                  _CompactInfo(icon: Icons.health_and_safety_outlined,
-                      heading: 'Дараах арчилгаа', text: content.aftercare),
+                  _CompactInfo(
+                    icon: Icons.health_and_safety_outlined,
+                    heading: 'Дараах арчилгаа',
+                    text: content.aftercare,
+                  ),
                   if (service?.aftercareText != null &&
                       service!.aftercareText!.trim().isNotEmpty) ...[
                     const SizedBox(height: 11),
@@ -131,24 +147,39 @@ class ClinicalServiceDetails {
                     ),
                   ],
                   const SizedBox(height: 11),
-                  _CompactInfo(icon: Icons.payments_outlined,
-                      heading: 'Үнэ юунаас хамаарах вэ?', text: content.priceFactors),
+                  _CompactInfo(
+                    icon: Icons.payments_outlined,
+                    heading: 'Үнэ юунаас хамаарах вэ?',
+                    text: content.priceFactors,
+                  ),
                   const SizedBox(height: 17),
-                  Text(content.note, style: const TextStyle(
-                    color: AppColors.muted, fontSize: 12, height: 1.5)),
+                  Text(
+                    content.note,
+                    style: TextStyle(
+                      color: colors.onSurfaceVariant,
+                      fontSize: 12,
+                      height: 1.5,
+                    ),
+                  ),
                   const SizedBox(height: 10),
-                  const Text(
+                  Text(
                     'Энэ хэсэг нь ерөнхий эрүүл мэндийн тайлбар. '
                     'Suvd Dent эмнэлэгт яг ямар үйлчилгээ, техник хэрэгсэл '
                     'байгааг эмнэлгийн баталгаажсан каталогоос шалгана.',
-                    style: TextStyle(color: AppColors.muted,
-                        fontSize: 11, height: 1.5),
+                    style: TextStyle(
+                      color: colors.onSurfaceVariant,
+                      fontSize: 11,
+                      height: 1.5,
+                    ),
                   ),
                 ],
               ),
             ),
             Container(
-              color: Colors.white,
+              decoration: BoxDecoration(
+                color: colors.surfaceContainer,
+                border: Border(top: BorderSide(color: colors.outlineVariant)),
+              ),
               padding: const EdgeInsets.fromLTRB(24, 12, 24, 18),
               child: SafeArea(
                 top: false,
@@ -182,46 +213,59 @@ class _PricePanel extends StatelessWidget {
   final BookingService? service;
   final bool isAcademic;
   @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.all(17),
-    decoration: BoxDecoration(
-      color: AppColors.sky,
-      borderRadius: BorderRadius.circular(17),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text('ҮНИЙН МЭДЭЭЛЭЛ',
-            style: TextStyle(color: AppColors.blue,
-                fontWeight: FontWeight.w700, fontSize: 11)),
-        const SizedBox(height: 9),
-        Text(clinicPriceLabel(service),
-            style: const TextStyle(
-                color: AppColors.navy,
-                fontWeight: FontWeight.w800, fontSize: 22)),
-        const SizedBox(height: 5),
-        Text(
-          isAcademic
-              ? service == null
-                    ? 'Сургалтын энэ тайлбарт жишиг үнэ оруулаагүй.'
-                    : 'Сургалтын жишиг үнэ. Бодит төлбөрийн дүн биш.'
-              : service == null
-              ? 'Одоогоор энэ төрлийн үйлчилгээний үнэ эмнэлгээс ирээгүй.'
-              : 'Эмнэлгийн LIVE үйлчилгээний бүртгэлээс ирсэн үнэ. '
-                'Оношилгоо, нэмэлт эмчилгээний дараа төлөх дүн өөрчлөгдөж болно.',
-          style: const TextStyle(color: AppColors.muted, fontSize: 12),
-        ),
-      ],
-    ),
-  );
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.all(17),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerHigh,
+        border: Border.all(color: colors.outlineVariant),
+        borderRadius: BorderRadius.circular(17),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'ҮНИЙН МЭДЭЭЛЭЛ',
+            style: TextStyle(
+              color: colors.primary,
+              fontWeight: FontWeight.w700,
+              fontSize: 11,
+            ),
+          ),
+          const SizedBox(height: 9),
+          Text(
+            clinicPriceLabel(service),
+            style: TextStyle(
+              color: colors.onSurface,
+              fontWeight: FontWeight.w800,
+              fontSize: 22,
+            ),
+          ),
+          const SizedBox(height: 5),
+          Text(
+            isAcademic
+                ? service == null
+                      ? 'Сургалтын энэ тайлбарт жишиг үнэ оруулаагүй.'
+                      : 'Сургалтын жишиг үнэ. Бодит төлбөрийн дүн биш.'
+                : service == null
+                ? 'Одоогоор энэ төрлийн үйлчилгээний үнэ эмнэлгээс ирээгүй.'
+                : 'Эмнэлгийн LIVE үйлчилгээний бүртгэлээс ирсэн үнэ. '
+                      'Оношилгоо, нэмэлт эмчилгээний дараа төлөх дүн өөрчлөгдөж болно.',
+            style: TextStyle(color: colors.onSurfaceVariant, fontSize: 12),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _SectionHeader extends StatelessWidget {
   const _SectionHeader(this.text);
   final String text;
   @override
-  Widget build(BuildContext context) => Text(text,
-    style: Theme.of(context).textTheme.titleLarge);
+  Widget build(BuildContext context) =>
+      Text(text, style: Theme.of(context).textTheme.titleLarge);
 }
 
 class _StepLine extends StatelessWidget {
@@ -229,28 +273,47 @@ class _StepLine extends StatelessWidget {
   final int index;
   final String text;
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 11),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          height: 28, width: 28,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: AppColors.sky, borderRadius: BorderRadius.circular(9)),
-          child: Text('$index', style: const TextStyle(
-            fontWeight: FontWeight.w800, color: AppColors.blue)),
-        ),
-        const SizedBox(width: 12),
-        Expanded(child: Padding(
-          padding: const EdgeInsets.only(top: 4),
-          child: Text(text, style: const TextStyle(
-            color: AppColors.ink, fontSize: 14, height: 1.45)),
-        )),
-      ],
-    ),
-  );
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 11),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            height: 28,
+            width: 28,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: colors.surfaceContainerHigh,
+              borderRadius: BorderRadius.circular(9),
+            ),
+            child: Text(
+              '$index',
+              style: TextStyle(
+                fontWeight: FontWeight.w800,
+                color: colors.primary,
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                text,
+                style: TextStyle(
+                  color: colors.onSurface,
+                  fontSize: 14,
+                  height: 1.45,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _CompactInfo extends StatelessWidget {
@@ -262,26 +325,42 @@ class _CompactInfo extends StatelessWidget {
   final IconData icon;
   final String heading, text;
   @override
-  Widget build(BuildContext context) => Card(
-    child: Padding(
-      padding: const EdgeInsets.all(15),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, color: AppColors.blue, size: 20),
-          const SizedBox(width: 12),
-          Expanded(child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(heading, style: const TextStyle(
-                color: AppColors.navy, fontWeight: FontWeight.w700)),
-              const SizedBox(height: 4),
-              Text(text, style: const TextStyle(
-                fontSize: 13, color: AppColors.muted, height: 1.45)),
-            ],
-          )),
-        ],
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(15),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, color: colors.primary, size: 20),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    heading,
+                    style: TextStyle(
+                      color: colors.onSurface,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    text,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: colors.onSurfaceVariant,
+                      height: 1.45,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }

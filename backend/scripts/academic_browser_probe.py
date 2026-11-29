@@ -220,7 +220,10 @@ def stop_browser(process):
 
 
 def validate_browser(name, executable, api_port, web_port, password, *,
-                     functional=False, identifier="school-patient@example.invalid"):
+                     functional=False, identifier="school-patient@example.invalid", midnight=False):
+    if midnight and not functional:
+        raise ValueError("The Midnight browser probe requires the functional HTTPS package.")
+    entry_label = json.dumps("Үргэлжлүүлэх" if midnight else "Цаг сонгох")
     binary = Path(executable).resolve(strict=True)
     client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     with tempfile.TemporaryDirectory(prefix="suvddent-browser-") as profile:
@@ -244,7 +247,7 @@ def validate_browser(name, executable, api_port, web_port, password, *,
             find_home = "(() => {" + WALK + """
               const activation = find('flt-semantics-placeholder')[0];
               if (activation) activation.click();
-              const book = find('flt-semantics[role="button"]').find(n => label(n).trim() === 'Цаг сонгох');
+              const book = find('flt-semantics[role="button"]').find(n => label(n).trim() === """ + entry_label + """);
               if (!book || book.getAttribute('aria-disabled') === 'true') return null;
               const box = book.getBoundingClientRect();
               const x = box.left + box.width / 2;
@@ -271,6 +274,21 @@ def validate_browser(name, executable, api_port, web_port, password, *,
             def hit(location):
                 protocol.command("Input.dispatchMouseEvent", type="mousePressed", button="left", clickCount=1, **location)
                 protocol.command("Input.dispatchMouseEvent", type="mouseReleased", button="left", clickCount=1, **location)
+
+            if midnight:
+                protocol.evaluate("(() => { history.back(); return true; })()")
+                deadline = time.monotonic() + 10
+                while not (point := protocol.evaluate(find_home)):
+                    if time.monotonic() >= deadline:
+                        raise RuntimeError(f"{name} Browser Back from Midnight login did not restore its welcome action.")
+                    time.sleep(0.15)
+                hit(point)
+                deadline = time.monotonic() + 10
+                while not protocol.evaluate(saw_login):
+                    if time.monotonic() >= deadline:
+                        raise RuntimeError(f"{name} could not reopen Midnight login after Browser Back.")
+                    time.sleep(0.15)
+                print(f"{name}: Midnight welcome → login → Browser Back → welcome → login passed.")
 
             for field, value in (("Имэйл эсвэл утас", identifier), ("Нууц үг", password)):
                 expression = "(() => {" + WALK + """
