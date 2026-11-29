@@ -932,6 +932,7 @@ void main() {
         }
 
         await press(functional ? 'Үргэлжлүүлэх' : 'Цаг сонгох');
+        if (functional) await press('Эхлэх');
         await tester.enterText(
           find.byType(TextFormField).at(0),
           'synthetic@example.invalid',

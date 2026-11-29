@@ -13,6 +13,7 @@ import 'models.dart';
 import 'live_presentation.dart';
 import 'notification_settings_screen.dart';
 import 'clinical_service_details.dart';
+import 'appointment_detail_screen.dart';
 import 'dental_knowledge.dart';
 import 'payment_estimate_screen.dart';
 import 'patient_invoice_review.dart';
@@ -58,6 +59,7 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
       verifyKey = GlobalKey<FormState>();
   bool registering = false, recoveringEmail = false;
   bool landedAfterLogin = false;
+  bool showMidnightOnboarding = false;
   final _sections = <_PatientSection>[_PatientSection.home];
   _PatientSection get section => _sections.last;
   bool get showHistory => section == _PatientSection.appointments;
@@ -104,6 +106,7 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
     if (flow.session == null) reviewBookingId = null;
     if (flow.session == null && flow.step == 0) {
       landedAfterLogin = false;
+      showMidnightOnboarding = false;
       for (final field in [
         identifier,
         password,
@@ -1227,12 +1230,30 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
     flow.loadAppointments(page);
   }
 
+  void openAppointmentDetail(int appointmentId) {
+    if (flow.busy || flow.session == null || !flow.api.authenticated) return;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => AppointmentDetailScreen(
+          flow: flow,
+          appointmentId: appointmentId,
+        ),
+      ),
+    );
+  }
+
   Widget historyAppointment(Appointment value) => Padding(
     padding: const EdgeInsets.only(bottom: 18),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         details(value),
+        if (widget.settings.isFunctionalLocal)
+          button(
+            'Захиалгын дэлгэрэнгүй харах',
+            () => openAppointmentDetail(value.id),
+            secondary: true,
+          ),
         if (reviewReader case final reader?) ...[
           button(
             'Туршилтын задаргаа харах',
@@ -1532,10 +1553,25 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
     if (historyScroll.hasClients) historyScroll.jumpTo(0);
   }
 
-  bool get canNavigateBack => !flow.busy && section != _PatientSection.home;
+  bool get canNavigateBack =>
+      !flow.busy && (showMidnightOnboarding || section != _PatientSection.home);
+
+  void openMidnightOnboarding() {
+    if (flow.busy ||
+        !usesMidnightAuth ||
+        section != _PatientSection.home ||
+        showMidnightOnboarding) {
+      return;
+    }
+    setState(() => showMidnightOnboarding = true);
+  }
 
   void navigateBack() {
     if (!canNavigateBack) return;
+    if (showMidnightOnboarding) {
+      setState(() => showMidnightOnboarding = false);
+      return;
+    }
     if (section == _PatientSection.booking &&
         (reviewingRegistrationEmail ||
             flow.step > 2 ||
@@ -1547,6 +1583,7 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
     }
     if (section == _PatientSection.booking && flow.session == null) {
       openHome();
+      if (usesMidnightAuth) openMidnightOnboarding();
       return;
     }
     selectSection(_sections[_sections.length - 2]);
@@ -1554,6 +1591,10 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
 
   void openHome() {
     if (flow.busy) return;
+    if (showMidnightOnboarding) {
+      setState(() => showMidnightOnboarding = false);
+      return;
+    }
     if (flow.session == null && section != _PatientSection.home) {
       flow.logout();
       return;
@@ -1575,6 +1616,13 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
 
   void goToBooking() {
     if (flow.busy) return;
+    if (usesMidnightAuth && section == _PatientSection.home) {
+      if (!showMidnightOnboarding) {
+        openMidnightOnboarding();
+        return;
+      }
+      setState(() => showMidnightOnboarding = false);
+    }
     selectSection(_PatientSection.booking);
     if (flow.session == null) {
       if (flow.step == 0) flow.enterClinic();
@@ -1626,7 +1674,10 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
       );
     }
     if (usesMidnightAuth && (section == _PatientSection.home)) {
-      return MidnightWelcome(onContinue: goToBooking, enabled: !flow.busy);
+      return MidnightWelcome(
+        onContinue: openMidnightOnboarding,
+        enabled: !flow.busy,
+      );
     }
     if (section == _PatientSection.home) return home();
     const bookingTitles = {
@@ -1752,59 +1803,81 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
 
   @override
   Widget build(BuildContext context) => PopScope(
-    canPop: section == _PatientSection.home && !flow.busy,
+    canPop:
+        section == _PatientSection.home &&
+        !showMidnightOnboarding &&
+        !flow.busy,
     onPopInvokedWithResult: (didPop, result) {
       if (!didPop) navigateBack();
     },
     child: Scaffold(
-      appBar: ClinicalHeader(
-        onBack: canNavigateBack ? navigateBack : null,
-        actions: [
-          if (flow.session != null)
-            IconButton(
-              tooltip: 'Мэдэгдлийн тохиргоо',
-              onPressed: flow.busy ? null : openNotificationSettings,
-              icon: const Icon(Icons.notifications_outlined),
+      appBar: showMidnightOnboarding
+          ? AppBar(
+              automaticallyImplyLeading: false,
+              backgroundColor: MidnightAuthColors.canvas,
+              foregroundColor: MidnightAuthColors.ink,
+              leading: IconButton(
+                key: const ValueKey('back-button'),
+                tooltip: 'Буцах',
+                onPressed: navigateBack,
+                icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 19),
+              ),
+              title: const Text('Танилцуулга'),
+            )
+          : ClinicalHeader(
+              onBack: canNavigateBack ? navigateBack : null,
+              actions: [
+                if (flow.session != null)
+                  IconButton(
+                    tooltip: 'Мэдэгдлийн тохиргоо',
+                    onPressed: flow.busy ? null : openNotificationSettings,
+                    icon: const Icon(Icons.notifications_outlined),
+                  ),
+                if (flow.session != null)
+                  IconButton(
+                    tooltip: 'Миний захиалгууд',
+                    onPressed: flow.busy ? null : openHistory,
+                    icon: const Icon(Icons.event_note_outlined),
+                  ),
+                if (flow.step > 0)
+                  IconButton(
+                    tooltip: 'Гарах / Эмнэлэг дахин сонгох',
+                    onPressed: flow.busy ? null : flow.logout,
+                    icon: const Icon(Icons.logout),
+                  ),
+              ],
             ),
-          if (flow.session != null)
-            IconButton(
-              tooltip: 'Миний захиалгууд',
-              onPressed: flow.busy ? null : openHistory,
-              icon: const Icon(Icons.event_note_outlined),
-            ),
-          if (flow.step > 0)
-            IconButton(
-              tooltip: 'Гарах / Эмнэлэг дахин сонгох',
-              onPressed: flow.busy ? null : flow.logout,
-              icon: const Icon(Icons.logout),
-            ),
-        ],
-      ),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 760),
-            child: ListView(
-              controller: historyScroll,
-              key: ValueKey((section, flow.step)),
-              padding: EdgeInsets.fromLTRB(
-                MediaQuery.sizeOf(context).width < 400 ? 16 : 24,
-                24,
-                MediaQuery.sizeOf(context).width < 400 ? 16 : 24,
-                30,
-              ),
-              children: [pageContent()],
-            ),
+            child: showMidnightOnboarding
+                ? MidnightOnboarding(onStart: goToBooking, enabled: !flow.busy)
+                : ListView(
+                    controller: historyScroll,
+                    key: ValueKey((section, flow.step)),
+                    padding: EdgeInsets.fromLTRB(
+                      MediaQuery.sizeOf(context).width < 400 ? 16 : 24,
+                      24,
+                      MediaQuery.sizeOf(context).width < 400 ? 16 : 24,
+                      30,
+                    ),
+                    children: [pageContent()],
+                  ),
           ),
         ),
       ),
-      bottomNavigationBar: ClinicalNavigation(
-        activeIndex: section.index,
-        onHome: flow.busy ? null : openHome,
-        onBook: flow.busy ? null : goToBooking,
-        onAppointments: flow.session == null || flow.busy ? null : openHistory,
-        onProfile: flow.session == null || flow.busy ? null : openProfile,
-      ),
+      bottomNavigationBar: showMidnightOnboarding
+          ? null
+          : ClinicalNavigation(
+              activeIndex: section.index,
+              onHome: flow.busy ? null : openHome,
+              onBook: flow.busy ? null : goToBooking,
+              onAppointments: flow.session == null || flow.busy
+                  ? null
+                  : openHistory,
+              onProfile: flow.session == null || flow.busy ? null : openProfile,
+            ),
     ),
   );
 }

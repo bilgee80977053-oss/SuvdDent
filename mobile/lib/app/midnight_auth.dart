@@ -272,8 +272,94 @@ class _BrandLabel extends StatelessWidget {
   );
 }
 
+/// Functional Midnight introduction. The scrollable content and pinned action
+/// remain independently reachable in short viewports or at large text sizes.
+class MidnightOnboarding extends StatelessWidget {
+  final VoidCallback onStart;
+  final bool enabled;
+
+  const MidnightOnboarding({
+    super.key,
+    required this.onStart,
+    this.enabled = true,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final gutter = MediaQuery.sizeOf(context).width < 400 ? 20.0 : 24.0;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: ListView(
+            padding: EdgeInsets.fromLTRB(gutter, 14, gutter, 18),
+            children: [
+              Semantics(
+                header: true,
+                child: Text('Цаг захиалах амархан', style: _heading(context)),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Үйлчилгээгээ сонгоод өөрт таарах цагтаа үзүүлээрэй.',
+                style: TextStyle(color: MidnightAuthColors.muted),
+              ),
+              const SizedBox(height: 22),
+              Center(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: 480),
+                  child: _ToothArtwork(aspectRatio: 342 / 217, showBrand: true),
+                ),
+              ),
+              const SizedBox(height: 26),
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  color: Color(0xFF132A49),
+                  borderRadius: BorderRadius.all(Radius.circular(12)),
+                ),
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 14, vertical: 17),
+                  child: Text(
+                    'Үйлчилгээ · Эмч · Цаг',
+                    style: TextStyle(
+                      color: MidnightAuthColors.ice,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: EdgeInsets.fromLTRB(gutter, 8, gutter, 22),
+          child: MidnightPressFeedback(
+            enabled: enabled,
+            child: FilledButton(
+              key: const ValueKey('midnight-onboarding-start'),
+              style: FilledButton.styleFrom(
+                backgroundColor: MidnightAuthColors.action,
+                foregroundColor: MidnightAuthColors.canvas,
+                minimumSize: const Size(48, 52),
+                alignment: Alignment.centerLeft,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 14,
+                ),
+              ),
+              onPressed: enabled ? onStart : null,
+              child: const Text('Эхлэх'),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _ToothArtwork extends StatelessWidget {
-  const _ToothArtwork();
+  const _ToothArtwork({this.aspectRatio = 1.14, this.showBrand = false});
+  final double aspectRatio;
+  final bool showBrand;
   @override
   Widget build(BuildContext context) => ClipRRect(
     borderRadius: BorderRadius.circular(19),
@@ -284,12 +370,32 @@ class _ToothArtwork extends StatelessWidget {
         borderRadius: BorderRadius.circular(19),
       ),
       child: AspectRatio(
-        aspectRatio: 1.14,
-        child: Image.asset(
-          midnightToothAsset,
-          fit: BoxFit.cover,
-          excludeFromSemantics: true,
-          filterQuality: FilterQuality.medium,
+        aspectRatio: aspectRatio,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Image.asset(
+              midnightToothAsset,
+              fit: BoxFit.cover,
+              excludeFromSemantics: true,
+              filterQuality: FilterQuality.medium,
+            ),
+            if (showBrand)
+              const Positioned(
+                left: 18,
+                right: 12,
+                bottom: 12,
+                child: Text(
+                  'SUVDDENT / ДАРХАН',
+                  style: TextStyle(
+                    color: MidnightAuthColors.ice,
+                    fontSize: 11,
+                    letterSpacing: 1.6,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+          ],
         ),
       ),
     ),

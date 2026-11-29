@@ -498,7 +498,7 @@ class DentalApi {
           throw const ApiFailure('Захиалгын хариу буруу байна.');
         }
         return result;
-      });
+      }, privateResponse: true);
 
   Future<Appointment> cancelAppointment(int id) =>
       _request('POST', '/api/appointments/$id/cancel', (v) {

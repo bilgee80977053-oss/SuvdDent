@@ -50,6 +50,7 @@ void main() {
         .activeIndex;
 
     await press('Үргэлжлүүлэх');
+    await press('Эхлэх');
     await tester.enterText(
       find.byType(TextFormField).at(0),
       'synthetic@example.invalid',
@@ -78,6 +79,69 @@ void main() {
     expect(tab(), 1);
     expect(find.text('Профайлын мэдээлэл засах'), findsOneWidget);
     expect(profileReads, 1);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Midnight onboarding preserves back at 320px / 200% text', (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(320, 540)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final settings = FunctionalLocalApiSettings.fromBrowserUri(
+      Uri.parse('https://localhost:7235/'),
+    )!;
+    var requests = 0;
+    final api = fixture.makeApi((request) {
+      requests++;
+      return fixture.standard(request);
+    }, apiSettings: settings);
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            textScaler: const TextScaler.linear(2),
+            disableAnimations: true,
+          ),
+          child: child!,
+        ),
+        home: LivePatientFlow(settings: settings, api: api),
+      ),
+    );
+
+    Future<void> press(String label, {bool repeat = false}) async {
+      final target = find.widgetWithText(FilledButton, label);
+      await tester.ensureVisible(target);
+      await tester.pumpAndSettle();
+      await tester.tap(target);
+      if (repeat) await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    await press('Үргэлжлүүлэх', repeat: true);
+    expect(find.text('Цаг захиалах амархан'), findsOneWidget);
+    expect(
+      find.widgetWithText(FilledButton, 'Эхлэх').hitTestable(),
+      findsOneWidget,
+    );
+    expect(find.byType(TextFormField), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('back-button')));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(FilledButton, 'Үргэлжлүүлэх'), findsOneWidget);
+    await press('Үргэлжлүүлэх');
+    await press('Эхлэх', repeat: true);
+    expect(find.text('Эргээд тавтай морил'), findsOneWidget);
+    expect(find.byType(TextFormField), findsNWidgets(2));
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Цаг захиалах амархан'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(FilledButton, 'Үргэлжлүүлэх'), findsOneWidget);
+    expect(requests, 0);
+    expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -156,6 +220,7 @@ void main() {
         expect(nav.onProfile, isNull);
         expect(activeTab(), 0);
         await press('Үргэлжлүүлэх');
+        await press('Эхлэх');
         await tester.enterText(
           find.byType(TextFormField).at(0),
           'synthetic@example.invalid',

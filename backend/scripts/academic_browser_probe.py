@@ -257,38 +257,41 @@ def validate_browser(name, executable, api_port, web_port, password, *,
             saw_login = "(() => {" + WALK + """
               return find('flt-semantics[role="button"]').some(n => label(n).trim() === 'Бүртгүүлэх');
             })()"""
-            while True:
-                point = protocol.evaluate(find_home)
-                if point:
-                    break
-                if time.monotonic() >= deadline:
-                    raise RuntimeError(f"{name} did not render the actionable Flutter home.")
-                time.sleep(0.15)
-            protocol.command("Input.dispatchMouseEvent", type="mousePressed", button="left", clickCount=1, **point)
-            protocol.command("Input.dispatchMouseEvent", type="mouseReleased", button="left", clickCount=1, **point)
-            deadline = time.monotonic() + 10
-            while not protocol.evaluate(saw_login):
-                if time.monotonic() >= deadline:
-                    raise RuntimeError(f"{name} rendered Flutter, but its booking action did not open login.")
-                time.sleep(0.15)
+            find_onboarding = find_home.replace(entry_label, json.dumps("Эхлэх"))
+
             def hit(location):
                 protocol.command("Input.dispatchMouseEvent", type="mousePressed", button="left", clickCount=1, **location)
                 protocol.command("Input.dispatchMouseEvent", type="mouseReleased", button="left", clickCount=1, **location)
 
-            if midnight:
-                protocol.evaluate("(() => { history.back(); return true; })()")
-                deadline = time.monotonic() + 10
-                while not (point := protocol.evaluate(find_home)):
+            def expect_action(selector, deadline, description):
+                while True:
+                    point = protocol.evaluate(selector)
+                    if point:
+                        return point
                     if time.monotonic() >= deadline:
-                        raise RuntimeError(f"{name} Browser Back from Midnight login did not restore its welcome action.")
+                        raise RuntimeError(f"{name}: {description}")
                     time.sleep(0.15)
-                hit(point)
+
+            def expect_login():
                 deadline = time.monotonic() + 10
                 while not protocol.evaluate(saw_login):
                     if time.monotonic() >= deadline:
-                        raise RuntimeError(f"{name} could not reopen Midnight login after Browser Back.")
+                        raise RuntimeError(f"{name} rendered Flutter, but its action did not open login.")
                     time.sleep(0.15)
-                print(f"{name}: Midnight welcome → login → Browser Back → welcome → login passed.")
+
+            hit(expect_action(find_home, deadline, "Flutter welcome action was unavailable."))
+            if midnight:
+                hit(expect_action(find_onboarding, time.monotonic() + 10, "Midnight onboarding start was unavailable."))
+            expect_login()
+
+            if midnight:
+                protocol.evaluate("(() => { history.back(); return true; })()")
+                expect_action(find_onboarding, time.monotonic() + 10, "Browser Back from Midnight login did not restore onboarding.")
+                protocol.evaluate("(() => { history.back(); return true; })()")
+                hit(expect_action(find_home, time.monotonic() + 10, "Browser Back from Midnight onboarding did not restore welcome."))
+                hit(expect_action(find_onboarding, time.monotonic() + 10, "Midnight onboarding did not reopen."))
+                expect_login()
+                print(f"{name}: Midnight welcome → onboarding → login → Browser Back twice → welcome → onboarding → login passed.")
 
             for field, value in (("Имэйл эсвэл утас", identifier), ("Нууц үг", password)):
                 expression = "(() => {" + WALK + """
