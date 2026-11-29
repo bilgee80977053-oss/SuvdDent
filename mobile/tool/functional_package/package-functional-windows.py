@@ -65,6 +65,8 @@ def main():
     parser.add_argument("--launcher-runtime", type=Path, required=True)
     parser.add_argument("--revision", required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument('--midnight-guide', action='store_true',
+                        help='Include the source-controlled Midnight Windows guide.')
     args = parser.parse_args()
     if not re.fullmatch(r"[0-9a-f]{40}", args.revision):
         parser.error("--revision requires the exact, full source SHA.")
@@ -100,6 +102,9 @@ def main():
             }, indent=2) + "\n")
             for name in ("START_FUNCTIONAL.cmd", "README_MN.txt"):
                 package.write(TOOL / name, f"{ROOT}/{name}")
+            if args.midnight_guide:
+                guide = TOOL.parents[2] / "MIDNIGHT_WINDOWS_MN.md"
+                package.write(guide, f"{ROOT}/MIDNIGHT_WINDOWS_MN.md")
             for base, files in (("runtime/wwwroot", web), ("runtime", runtime), ("launcher", launcher)):
                 for item, relative in files:
                     package.write(item, f"{ROOT}/{base}/{relative}")

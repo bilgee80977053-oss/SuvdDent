@@ -17,20 +17,23 @@ class NexoraDentalApp extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
     title: 'Suvd Dent | NEXORA',
     debugShowCheckedModeBanner: false,
-    theme: AppTheme.light,
+    theme: settings.isFunctionalLocal ? MidnightTheme.data : AppTheme.light,
     home: !settings.isLive
         ? kReleaseMode
-            ? const LiveConfigurationError(
-                'Suvd Dent-ийн LIVE API хаяг болон эмнэлгийн ID тохируулаагүй байна. '
-                'Release апп DEMO өгөгдөл рүү шилжихгүй.',
-              )
-            : const PatientFlow()
+              ? const LiveConfigurationError(
+                  'Suvd Dent-ийн LIVE API хаяг болон эмнэлгийн ID тохируулаагүй байна. '
+                  'Release апп DEMO өгөгдөл рүү шилжихгүй.',
+                )
+              : const PatientFlow()
         : settings.error != null
         ? LiveConfigurationError(settings.error!)
         : Uri.base.queryParameters['staff-invite'] == '1'
         ? StaffInvitationAcceptScreen(settings: settings)
         : _appMode == 'director'
         ? DirectorCatalogScreen(settings: settings)
-        : LivePatientFlow(settings: settings),
+        : LivePatientFlow(
+            settings: settings,
+            landOnHomeAfterLogin: settings.isFunctionalLocal,
+          ),
   );
 }

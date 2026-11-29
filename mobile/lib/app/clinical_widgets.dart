@@ -48,26 +48,26 @@ class ClinicalHeader extends StatelessWidget implements PreferredSizeWidget {
   Widget build(BuildContext context) => AppBar(
     toolbarHeight: 76,
     elevation: 0,
-    backgroundColor: Colors.white,
+    backgroundColor: MidnightColors.canvasOf(context),
     leading: onBack == null
         ? const Center(child: _ClinicMark())
         : IconButton(
             key: const ValueKey('back-button'),
             tooltip: 'Буцах',
             onPressed: onBack,
-            icon: const Icon(Icons.arrow_back_rounded),
+            icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 19),
           ),
     titleSpacing: 0,
-    title: const Column(
+    title: Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'Suvd Dent',
+          MidnightColors.active(context) ? 'SuvdDent' : 'Suvd Dent',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
-            color: AppColors.navy,
+            color: MidnightColors.textOf(context),
             fontSize: 19,
             fontWeight: FontWeight.w800,
           ),
@@ -77,7 +77,7 @@ class ClinicalHeader extends StatelessWidget implements PreferredSizeWidget {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
-            color: AppColors.muted,
+            color: MidnightColors.mutedOf(context),
             fontSize: 10,
             fontWeight: FontWeight.w500,
           ),
@@ -111,13 +111,13 @@ class ClinicalPageIntro extends StatelessWidget {
       Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
         decoration: BoxDecoration(
-          color: AppColors.sky,
+          color: MidnightColors.selectedOf(context),
           borderRadius: BorderRadius.circular(50),
         ),
         child: Text(
           eyebrow,
-          style: const TextStyle(
-            color: AppColors.blue,
+          style: TextStyle(
+            color: MidnightColors.accentOf(context),
             fontSize: 12,
             fontWeight: FontWeight.w700,
           ),
@@ -142,7 +142,7 @@ class ClinicalPageIntro extends StatelessWidget {
         Text(
           description!,
           style: Theme.of(context).textTheme.bodyMedium
-              ?.copyWith(color: AppColors.muted),
+              ?.copyWith(color: MidnightColors.mutedOf(context)),
         ),
       ],
       if (progress != null) ...[
@@ -156,7 +156,7 @@ class ClinicalPageIntro extends StatelessWidget {
               value: value,
               semanticsLabel: 'Захиалгын явц',
               minHeight: 5,
-              backgroundColor: AppColors.line,
+              backgroundColor: MidnightColors.lineOf(context),
             ),
           ),
         ),
@@ -171,84 +171,89 @@ class ClinicalHero extends StatelessWidget {
   final bool enabled;
 
   @override
-  Widget build(BuildContext context) => ClipRRect(
-    borderRadius: BorderRadius.circular(24),
-    child: DecoratedBox(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          colors: [AppColors.heroDark, AppColors.heroBlue],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-      ),
-      child: Stack(
-        children: [
-          const Positioned(
-            top: -60,
-            right: -46,
-            child: IgnorePointer(
-              child: ExcludeSemantics(
-                child: Icon(
-                  Icons.blur_circular_rounded,
-                  size: 245,
-                  color: Color(0x245FE0F8),
-                ),
+  Widget build(BuildContext context) => MidnightColors.active(context)
+      ? _MidnightBookingHero(onBook: onBook, enabled: enabled)
+      : ClipRRect(
+          borderRadius: BorderRadius.circular(24),
+          child: DecoratedBox(
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                colors: [AppColors.heroDark, AppColors.heroBlue],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
               ),
             ),
-          ),
-          Padding(
-            padding: const EdgeInsets.all(22),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            child: Stack(
               children: [
-                const Icon(
-                  Icons.calendar_month_outlined,
-                  color: AppColors.heroLight,
-                  size: 25,
-                ),
-                const SizedBox(height: 12),
-                const Text(
-                  'Шүдний үзлэгт\nцаг захиалах',
-                  style: TextStyle(
-                    fontSize: 27,
-                    height: 1.13,
-                    fontWeight: FontWeight.w800,
-                    color: Colors.white,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                const Text(
-                  'Үйлчилгээ, эмч, өөрт тохирох цагаа сонгоорой.',
-                  style: TextStyle(
-                    color: AppColors.heroLight,
-                    fontSize: 14,
-                    height: 1.45,
-                  ),
-                ),
-                const SizedBox(height: 18),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton.icon(
-                    onPressed: enabled ? onBook : null,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: Colors.white,
-                      foregroundColor: AppColors.navy,
-                      minimumSize: const Size(0, 48),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(13),
+                const Positioned(
+                  top: -60,
+                  right: -46,
+                  child: IgnorePointer(
+                    child: ExcludeSemantics(
+                      child: Icon(
+                        Icons.blur_circular_rounded,
+                        size: 245,
+                        color: Color(0x245FE0F8),
                       ),
                     ),
-                    label: const Text('Цаг сонгох'),
-                    icon: const Icon(Icons.arrow_forward_rounded, size: 19),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.all(22),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(
+                        Icons.calendar_month_outlined,
+                        color: AppColors.heroLight,
+                        size: 25,
+                      ),
+                      const SizedBox(height: 12),
+                      const Text(
+                        'Шүдний үзлэгт\nцаг захиалах',
+                        style: TextStyle(
+                          fontSize: 27,
+                          height: 1.13,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      const Text(
+                        'Үйлчилгээ, эмч, өөрт тохирох цагаа сонгоорой.',
+                        style: TextStyle(
+                          color: AppColors.heroLight,
+                          fontSize: 14,
+                          height: 1.45,
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+                      SizedBox(
+                        width: double.infinity,
+                        child: FilledButton.icon(
+                          onPressed: enabled ? onBook : null,
+                          style: FilledButton.styleFrom(
+                            backgroundColor: Colors.white,
+                            foregroundColor: AppColors.navy,
+                            minimumSize: const Size(0, 48),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(13),
+                            ),
+                          ),
+                          label: const Text('Цаг сонгох'),
+                          icon: const Icon(
+                            Icons.arrow_forward_rounded,
+                            size: 19,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],
             ),
           ),
-        ],
-      ),
-    ),
-  );
+        );
 }
 
 class ClinicalFeatureTile extends StatelessWidget {
@@ -273,15 +278,15 @@ class ClinicalFeatureTile extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 6),
           child: Column(
             children: [
-              Icon(icon, color: AppColors.blue, size: 26),
+              Icon(icon, color: MidnightColors.accentOf(context), size: 26),
               const SizedBox(height: 12),
               Text(
                 label,
                 maxLines: 2,
                 textAlign: TextAlign.center,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12,
-                  color: AppColors.ink,
+                  color: MidnightColors.textOf(context),
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -318,81 +323,90 @@ class ClinicalChoiceCard extends StatelessWidget {
       selected: selected,
       button: true,
       child: Material(
-        color: selected ? AppColors.sky : Colors.white,
+        color: selected
+            ? MidnightColors.selectedOf(context)
+            : MidnightColors.surfaceOf(context),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
           side: BorderSide(
-            color: selected ? AppColors.blue : AppColors.line,
+            color: selected
+                ? MidnightColors.accentOf(context)
+                : MidnightColors.lineOf(context),
             width: selected ? 1.5 : 1,
           ),
         ),
         clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              children: [
-                Container(
-                  width: 50,
-                  height: 55,
-                  decoration: BoxDecoration(
-                    color: selected ? const Color(0xFFCFEAF9) : AppColors.paper,
-                    borderRadius: BorderRadius.circular(13),
-                  ),
-                  child: Center(
-                    child: icon == null
-                        ? Text(
-                            leadingText ?? '',
-                            style: const TextStyle(
-                              color: AppColors.blue,
-                              fontWeight: FontWeight.w800,
-                              fontSize: 18,
-                            ),
-                          )
-                        : Icon(icon, color: AppColors.blue),
-                  ),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        label,
-                        style: const TextStyle(
-                          color: AppColors.navy,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 7),
-                      Text(
-                        subtitle,
-                        style: const TextStyle(
-                          color: AppColors.muted,
-                          fontSize: 12,
-                          height: 1.4,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                SizedBox(
-                  width: 22,
-                  child: AnimatedSwitcher(
-                    duration: clinicalMotion(context, 140),
-                    child: Icon(
-                      selected
-                          ? Icons.check_circle_rounded
-                          : Icons.chevron_right,
-                      key: ValueKey(selected),
-                      color: AppColors.blue,
-                      size: 22,
+        child: MidnightPress(
+          enabled: onTap != null,
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  Container(
+                    width: 50,
+                    height: 55,
+                    decoration: BoxDecoration(
+                      color: selected
+                          ? MidnightColors.selectedOf(context)
+                          : MidnightColors.panelOf(context),
+                      borderRadius: BorderRadius.circular(13),
+                    ),
+                    child: Center(
+                      child: icon == null
+                          ? Text(
+                              leadingText ?? '',
+                              style: TextStyle(
+                                color: MidnightColors.accentOf(context),
+                                fontWeight: FontWeight.w800,
+                                fontSize: 18,
+                              ),
+                            )
+                          : Icon(icon, color: MidnightColors.accentOf(context)),
                     ),
                   ),
-                ),
-              ],
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          label,
+                          style: TextStyle(
+                            color: MidnightColors.textOf(context),
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 7),
+                        Text(
+                          subtitle,
+                          style: TextStyle(
+                            color: MidnightColors.mutedOf(context),
+                            fontSize: 12,
+                            height: 1.4,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  SizedBox(
+                    width: 22,
+                    child: AnimatedSwitcher(
+                      duration: clinicalMotion(context, 140),
+                      child: Icon(
+                        selected
+                            ? Icons.check_circle_rounded
+                            : Icons.chevron_right,
+                        key: ValueKey(selected),
+                        color: MidnightColors.accentOf(context),
+                        size: 22,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -446,8 +460,8 @@ class ClinicalCalendarPicker extends StatelessWidget {
                     child: Center(
                       child: Text(
                         label,
-                        style: const TextStyle(
-                          color: AppColors.muted,
+                        style: TextStyle(
+                          color: MidnightColors.mutedOf(context),
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
                         ),
@@ -477,7 +491,9 @@ class ClinicalCalendarPicker extends StatelessWidget {
                   button: true,
                   label: '${date.year}-${date.month}-${date.day}',
                   child: Material(
-                    color: isSelected ? AppColors.navy : AppColors.paper,
+                    color: isSelected
+                        ? MidnightColors.solidOf(context)
+                        : MidnightColors.panelOf(context),
                     borderRadius: BorderRadius.circular(11),
                     child: InkWell(
                       onTap: selectable ? () => onSelected(date) : null,
@@ -490,10 +506,10 @@ class ClinicalCalendarPicker extends StatelessWidget {
                                 ? FontWeight.w800
                                 : FontWeight.w500,
                             color: isSelected
-                                ? Colors.white
+                                ? MidnightColors.onSolidOf(context)
                                 : selectable
-                                ? AppColors.ink
-                                : AppColors.muted,
+                                ? MidnightColors.textOf(context)
+                                : MidnightColors.mutedOf(context),
                           ),
                         ),
                       ),
@@ -543,12 +559,12 @@ class ClinicalDetail extends StatelessWidget {
   Widget build(BuildContext context) {
     final keyText = Text(
       label,
-      style: const TextStyle(color: AppColors.muted, fontSize: 13),
+      style: TextStyle(color: MidnightColors.mutedOf(context), fontSize: 13),
     );
     final valueText = Text(
       value,
-      style: const TextStyle(
-        color: AppColors.navy,
+      style: TextStyle(
+        color: MidnightColors.textOf(context),
         fontSize: 14,
         fontWeight: FontWeight.w700,
       ),
@@ -595,11 +611,29 @@ class ClinicalNavigation extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final midnight = MidnightColors.active(context);
     final items = [
       (Icons.home_outlined, 'Нүүр', onHome, 'Нүүр'),
-      (Icons.calendar_month_outlined, 'Захиалга', onBook, 'Цаг'),
-      (Icons.favorite_outline, 'Миний цаг', onAppointments, 'Түүх'),
-      (Icons.person_outline_rounded, 'Профайл', onProfile, 'Би'),
+      (
+        midnight
+            ? Icons.medical_services_outlined
+            : Icons.calendar_month_outlined,
+        midnight ? 'Үйлчилгээ' : 'Захиалга',
+        onBook,
+        midnight ? 'Үйлчилгээ' : 'Цаг',
+      ),
+      (
+        midnight ? Icons.calendar_month_outlined : Icons.favorite_outline,
+        midnight ? 'Миний цагууд' : 'Миний цаг',
+        onAppointments,
+        'Цагууд',
+      ),
+      (
+        Icons.person_outline_rounded,
+        midnight ? 'Миний мэдээлэл' : 'Профайл',
+        onProfile,
+        'Мэдээлэл',
+      ),
     ];
     final compactLabels =
         MediaQuery.sizeOf(context).width < 430 &&
@@ -607,9 +641,11 @@ class ClinicalNavigation extends StatelessWidget {
     return SafeArea(
       top: false,
       child: Container(
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          border: Border(top: BorderSide(color: AppColors.line)),
+        decoration: BoxDecoration(
+          color: MidnightColors.panelOf(context),
+          border: Border(
+            top: BorderSide(color: MidnightColors.lineOf(context)),
+          ),
         ),
         child: Row(
           children: [
@@ -620,7 +656,7 @@ class ClinicalNavigation extends StatelessWidget {
                   button: true,
                   enabled: items[i].$3 != null,
                   child: Material(
-                    color: Colors.white,
+                    color: MidnightColors.panelOf(context),
                     child: InkWell(
                       onTap: items[i].$3,
                       child: Padding(
@@ -640,16 +676,16 @@ class ClinicalNavigation extends StatelessWidget {
                               ),
                               decoration: BoxDecoration(
                                 color: activeIndex == i
-                                    ? AppColors.sky
-                                    : Colors.white,
+                                    ? MidnightColors.selectedOf(context)
+                                    : MidnightColors.panelOf(context),
                                 borderRadius: BorderRadius.circular(24),
                               ),
                               child: Icon(
                                 items[i].$1,
                                 size: 23,
                                 color: activeIndex == i
-                                    ? AppColors.blue
-                                    : AppColors.muted,
+                                    ? MidnightColors.accentOf(context)
+                                    : MidnightColors.mutedOf(context),
                               ),
                             ),
                             const SizedBox(height: 1),
@@ -659,16 +695,16 @@ class ClinicalNavigation extends StatelessWidget {
                                   ? items[i].$2
                                   : null,
                               textAlign: TextAlign.center,
-                              maxLines: 1,
+                              maxLines: midnight ? 2 : 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize: 11,
+                                fontSize: midnight ? 10 : 11,
                                 fontWeight: activeIndex == i
                                     ? FontWeight.w800
                                     : FontWeight.w500,
                                 color: activeIndex == i
-                                    ? AppColors.navy
-                                    : AppColors.muted,
+                                    ? MidnightColors.textOf(context)
+                                    : MidnightColors.mutedOf(context),
                               ),
                             ),
                           ],
@@ -683,4 +719,125 @@ class ClinicalNavigation extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Visual press feedback only: the caller's real InkWell/button owns focus,
+/// semantics and its single action. A pointer cancel restores the resting state.
+class MidnightPress extends StatefulWidget {
+  const MidnightPress({super.key, required this.child, this.enabled = true});
+
+  final Widget child;
+  final bool enabled;
+
+  @override
+  State<MidnightPress> createState() => _MidnightPressState();
+}
+
+class _MidnightPressState extends State<MidnightPress> {
+  final Set<int> _pressed = {};
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.enabled ||
+        !MidnightColors.active(context) ||
+        clinicalMotion(context) == Duration.zero) {
+      return widget.child;
+    }
+    return Listener(
+      onPointerDown: (event) => setState(() => _pressed.add(event.pointer)),
+      onPointerUp: (event) => setState(() => _pressed.remove(event.pointer)),
+      onPointerCancel: (event) =>
+          setState(() => _pressed.remove(event.pointer)),
+      child: AnimatedScale(
+        scale: _pressed.isNotEmpty ? .98 : 1,
+        duration: clinicalMotion(context, _pressed.isNotEmpty ? 90 : 135),
+        curve: Curves.easeOutCubic,
+        child: widget.child,
+      ),
+    );
+  }
+}
+
+class _MidnightBookingHero extends StatelessWidget {
+  const _MidnightBookingHero({required this.onBook, required this.enabled});
+
+  final VoidCallback onBook;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) => MidnightPress(
+    enabled: enabled,
+    child: Material(
+      color: MidnightColors.panel,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(24),
+        side: const BorderSide(color: MidnightColors.line),
+      ),
+      child: InkWell(
+        onTap: enabled ? onBook : null,
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final artWidth = MediaQuery.textScalerOf(context).scale(22) > 31
+                ? 0.0
+                : (box.maxWidth * .43).clamp(0.0, 230.0);
+            return ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 160),
+              child: Stack(
+                children: [
+                  if (artWidth > 0)
+                    Positioned(
+                      right: 0,
+                      top: 0,
+                      bottom: 0,
+                      width: artWidth,
+                      child: ExcludeSemantics(
+                        child: Image.asset(
+                          'assets/images/midnight-tooth.webp',
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                        ),
+                      ),
+                    ),
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(17, 18, artWidth + 12, 16),
+                    child: const Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'ЦАГИЙН ЗАХИАЛГА',
+                          style: TextStyle(
+                            fontSize: 10,
+                            letterSpacing: 1.15,
+                            fontWeight: FontWeight.w700,
+                            color: MidnightColors.ice,
+                          ),
+                        ),
+                        SizedBox(height: 12),
+                        Text(
+                          'Үзлэгийн цаг захиалах',
+                          style: TextStyle(
+                            fontSize: 23,
+                            height: 1.12,
+                            fontWeight: FontWeight.w800,
+                            color: MidnightColors.text,
+                          ),
+                        ),
+                        SizedBox(height: 12),
+                        Icon(
+                          Icons.arrow_forward_rounded,
+                          color: MidnightColors.ice,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    ),
+  );
 }

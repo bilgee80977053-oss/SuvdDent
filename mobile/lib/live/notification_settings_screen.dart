@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'live_flow_controller.dart';
+import 'live_presentation.dart' show PatientPageHeading;
 import 'models.dart';
 
 class NotificationSettingsScreen extends StatefulWidget {
@@ -59,16 +60,20 @@ class _NotificationSettingsScreenState
                   : Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Text(
-                          functional
+                        PatientPageHeading(
+                          icon: Icons.notifications_active_outlined,
+                          title: 'Мэдэгдэл авах сувгууд',
+                          description: functional
                               ? 'Захиалга баталгаажих эсвэл цуцлагдахад имэйл мэдэгдэл авах эсэхээ сонгоно уу.'
                               : 'Энэ эмнэлгийн мэдэгдэл авах зөвшөөрлөө сонгоно уу.',
                         ),
+                        const SizedBox(height: 16),
                         if (flow.busy) ...[
                           const LinearProgressIndicator(),
                           const Text('Тохиргоог боловсруулж байна…'),
                         ],
                         SwitchListTile(
+                          secondary: const Icon(Icons.mail_outline_rounded),
                           title: const Text('Имэйл мэдэгдэл авах зөвшөөрөл'),
                           value: preferences != null && flow.emailConsent,
                           onChanged: editable
@@ -77,6 +82,7 @@ class _NotificationSettingsScreenState
                         ),
                         if (!functional)
                           SwitchListTile(
+                            secondary: const Icon(Icons.sms_outlined),
                             title: const Text('SMS мэдэгдэл авах зөвшөөрөл'),
                             value: preferences != null && flow.smsConsent,
                             onChanged: editable

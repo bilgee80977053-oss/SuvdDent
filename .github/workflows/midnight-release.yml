@@ -1,0 +1,179 @@
+name: SuvdDent Midnight release validation
+
+'on':
+  pull_request:
+    branches: [dot/gmail-functional]
+  push:
+    branches: [feature/suvd-dent-premium-ui-ux]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: suvd-midnight-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  midnight-build:
+    name: Midnight Flutter, offline backend and exact package
+    if: >-
+      github.repository == 'bilgee80977053-oss/SuvdDent' &&
+      (github.event_name == 'push' ||
+      (github.head_ref == 'feature/suvd-dent-premium-ui-ux' &&
+      github.event.pull_request.head.repo.full_name == github.repository))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 23
+    env:
+      FLUTTER_SUPPRESS_ANALYTICS: 'true'
+    outputs:
+      revision: ${{ steps.revision.outputs.revision }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Pin ancestry and check out the exact Midnight commit
+        id: revision
+        shell: bash
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT_KIND: ${{ github.event_name }}
+        run: |
+          pinned=c11bad7c0d4426900a3d16e54e57904da3085a30
+          baseline_tree=2e8bac06b35cbf1c248bc4cc6b4875a6378494ea
+          [[ "$EXPECTED_HEAD" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$(git rev-parse "$pinned^{tree}")" == "$baseline_tree" ]]
+          git merge-base --is-ancestor "$pinned" "$EXPECTED_HEAD"
+          if [[ "$EVENT_KIND" == pull_request ]]; then
+            [[ "$EVENT_BASE" == "$pinned" ]]
+            [[ "$(git cat-file -p HEAD | sed -n 's/^parent //p' | paste -sd' ' -)" == "$pinned $EXPECTED_HEAD" ]]
+            [[ "$(git rev-parse 'HEAD^{tree}')" == "$(git rev-parse "$EXPECTED_HEAD^{tree}")" ]]
+          else
+            [[ "$EVENT_KIND" == push && "$(git rev-parse HEAD)" == "$EXPECTED_HEAD" ]]
+          fi
+          git checkout --detach "$EXPECTED_HEAD"
+          echo "revision=$EXPECTED_HEAD" >> "$GITHUB_OUTPUT"
+      - name: Install the pinned Flutter SDK
+        shell: bash
+        env:
+          FLUTTER_REVISION: abaf9c523780a608bd46686fd5e53740a07077f8 # 3.47.7
+        run: |
+          sdk="$RUNNER_TEMP/flutter-sdk"
+          git init "$sdk"
+          git -C "$sdk" remote add origin https://github.com/flutter/flutter.git
+          git -C "$sdk" fetch --depth=1 origin refs/tags/3.47.7:refs/tags/3.47.7
+          git -C "$sdk" checkout --detach "$FLUTTER_REVISION"
+          test "$(git -C "$sdk" rev-parse 'refs/tags/3.47.7^{commit}')" = "$FLUTTER_REVISION"
+          echo "$sdk/bin" >> "$GITHUB_PATH"
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.402'
+      - name: Run offline backend validation
+        shell: bash
+        run: |
+          if [[ -v NEXORA_PG_TEST_CONNECTION || -v PGPASSWORD ]]; then
+            echo 'Live database inputs are forbidden for this validation.' >&2
+            exit 1
+          fi
+          dotnet build backend/NexoraDental.sln --configuration Release
+          dotnet test backend/NexoraDental.sln --configuration Release --no-build \
+            --filter 'Category!=PostgreSqlIntegration&Category!=PostgreSqlConcurrency'
+      - name: Analyze, test and compile functional Flutter Web
+        working-directory: mobile
+        shell: bash
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter analyze --no-pub
+          flutter test --no-pub
+          flutter build web --release --no-pub --no-web-resources-cdn --no-wasm-dry-run --pwa-strategy none -O2 -t lib/functional_main.dart
+      - name: Build separate Midnight Windows and source ZIPs
+        shell: bash
+        env:
+          EXPECTED_HEAD: ${{ steps.revision.outputs.revision }}
+        run: |
+          [[ "$(git rev-parse HEAD)" == "$EXPECTED_HEAD" ]]
+          dotnet publish backend/DentalApi/DentalApi.csproj --configuration Release --no-self-contained -p:UseAppHost=false --output "$RUNNER_TEMP/midnight-api"
+          dotnet publish mobile/tool/functional_package/SuvdDent.FunctionalLauncher.csproj --configuration Release --no-self-contained -p:UseAppHost=false --output "$RUNNER_TEMP/midnight-launcher"
+          mkdir -p "$RUNNER_TEMP/midnight-release"
+          python3 mobile/tool/functional_package/package-functional-windows.py \
+            --web mobile/build/web --runtime "$RUNNER_TEMP/midnight-api" --launcher-runtime "$RUNNER_TEMP/midnight-launcher" \
+            --midnight-guide --revision "$EXPECTED_HEAD" --out "$RUNNER_TEMP/midnight-release/SuvdDent_Midnight_Functional_Windows.zip"
+          git archive --format=zip --prefix=SuvdDent_Midnight_Source/ \
+            --output="$RUNNER_TEMP/midnight-release/SuvdDent_Midnight_Source.zip" "$EXPECTED_HEAD"
+          ( cd "$RUNNER_TEMP/midnight-release" && sha256sum ./*.zip > SHA256SUMS.txt )
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: SuvdDent-midnight-functional-windows
+          path: ${{ runner.temp }}/midnight-release
+          if-no-files-found: error
+          retention-days: 14
+
+  midnight-windows:
+    name: Midnight Windows HTTPS package and browser check
+    needs: midnight-build
+    runs-on: windows-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.402'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: SuvdDent-midnight-functional-windows
+          path: ${{ runner.temp }}/midnight-release
+      - name: Verify exact package, trusted localhost and real Chrome/Edge
+        timeout-minutes: 6
+        shell: pwsh
+        env:
+          PYTHONUTF8: '1'
+          FUNCTIONAL_HEAD: ${{ needs.midnight-build.outputs.revision }}
+        run: |
+          if (Test-Path Env:NEXORA_PG_TEST_CONNECTION) {
+            throw 'Live database opt-in is forbidden.'
+          }
+          Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue
+          $zip = Join-Path $env:RUNNER_TEMP 'midnight-release/SuvdDent_Midnight_Functional_Windows.zip'
+          $ca = Join-Path $env:RUNNER_TEMP 'functional-ci-localhost.pem'
+          if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
+            throw 'This certificate trust step is only for an ephemeral GitHub-hosted job.'
+          }
+          # The ephemeral Windows runner trusts only its own freshly exported
+          # public localhost cert. Use certutil's machine store to avoid a
+          # CurrentUser root trust dialog in the non-interactive desktop.
+          Write-Host 'Exporting the runner-only localhost development certificate.'
+          dotnet dev-certs https --export-path $ca --format PEM
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::CreateFromPem((Get-Content -LiteralPath $ca -Raw))
+          $der = Join-Path $env:RUNNER_TEMP 'functional-ci-localhost.cer'
+          [IO.File]::WriteAllBytes($der, $certificate.RawData)
+          $rootCertificate = "Cert:\LocalMachine\Root\$($certificate.Thumbprint)"
+          $alreadyTrusted = Test-Path -LiteralPath $rootCertificate
+          try {
+            if (-not $alreadyTrusted) {
+              certutil.exe -f -addstore Root $der
+              if ($LASTEXITCODE -ne 0) { throw 'Hosted runner could not trust its localhost certificate.' }
+            }
+            if (-not (Test-Path -LiteralPath $rootCertificate)) { throw 'Hosted runner trust was not installed.' }
+            Write-Host 'Local trust installed; entering the extracted-package/browser smoke.'
+            $roots = @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:LOCALAPPDATA) | Where-Object { $_ }
+            function Find-Browser([string]$relative) {
+              foreach ($root in $roots) {
+                $candidate = Join-Path $root $relative
+                if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
+              }
+              throw "Required browser not found: $relative"
+            }
+            $chrome = Find-Browser 'Google/Chrome/Application/chrome.exe'
+            $edge = Find-Browser 'Microsoft/Edge/Application/msedge.exe'
+            python backend/scripts/FunctionalPackageSmoke.py $zip $env:FUNCTIONAL_HEAD --midnight --ca-file $ca --browser "Chrome=$chrome" --browser "Edge=$edge"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            if (-not $alreadyTrusted -and (Test-Path -LiteralPath $rootCertificate)) {
+              certutil.exe -f -delstore Root $certificate.Thumbprint
+            }
+            $certificate.Dispose()
+          }

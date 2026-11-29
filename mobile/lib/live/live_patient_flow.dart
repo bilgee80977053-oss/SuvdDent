@@ -6,12 +6,14 @@ import 'package:flutter/services.dart';
 
 import '../app/app_theme.dart';
 import '../app/clinical_widgets.dart';
+import '../app/midnight_auth.dart';
 import 'dental_api.dart';
 import 'live_flow_controller.dart';
 import 'models.dart';
 import 'live_presentation.dart';
 import 'notification_settings_screen.dart';
 import 'clinical_service_details.dart';
+import 'appointment_detail_screen.dart';
 import 'dental_knowledge.dart';
 import 'payment_estimate_screen.dart';
 import 'patient_invoice_review.dart';
@@ -21,17 +23,21 @@ import 'reschedule_appointment_screen.dart';
 class LivePatientFlow extends StatefulWidget {
   final ApiSettings settings;
   final DentalApi? api;
+  final bool landOnHomeAfterLogin;
   // Explicit review-only injection. The normal app supplies no reader.
   final InvoiceReviewReader? invoiceReviewReader;
   const LivePatientFlow({
     super.key,
     required this.settings,
     this.api,
+    this.landOnHomeAfterLogin = false,
     this.invoiceReviewReader,
   });
   @override
   State<LivePatientFlow> createState() => _LivePatientFlowState();
 }
+
+enum _PatientSection { home, booking, appointments, profile }
 
 class _LivePatientFlowState extends State<LivePatientFlow> {
   late final LiveFlowController flow;
@@ -51,12 +57,16 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
   final authKey = GlobalKey<FormState>(),
       profileKey = GlobalKey<FormState>(),
       verifyKey = GlobalKey<FormState>();
-  bool registering = false,
-      recoveringEmail = false,
-      showHistory = false,
-      showDashboard = false;
+  bool registering = false, recoveringEmail = false;
+  bool landedAfterLogin = false;
+  bool showMidnightOnboarding = false;
+  final _sections = <_PatientSection>[_PatientSection.home];
+  _PatientSection get section => _sections.last;
+  bool get showHistory => section == _PatientSection.appointments;
+  bool get showProfile => section == _PatientSection.profile;
   bool reviewingRegistrationEmail = false;
   bool emailCodeAccepted = false;
+  final Set<TextEditingController> visiblePasswords = {};
   Timer? resendTimer;
   int resendSeconds = 0;
   static const emailReviewTitle = 'Имэйл хаягаа баталгаажуулна уу';
@@ -95,6 +105,8 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
   void onChange() {
     if (flow.session == null) reviewBookingId = null;
     if (flow.session == null && flow.step == 0) {
+      landedAfterLogin = false;
+      showMidnightOnboarding = false;
       for (final field in [
         identifier,
         password,
@@ -106,12 +118,26 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
       ]) {
         field.clear();
       }
-      showHistory = false;
-      showDashboard = false;
+      _sections
+        ..clear()
+        ..add(_PatientSection.home);
       reviewingRegistrationEmail = false;
       emailCodeAccepted = false;
+      visiblePasswords.clear();
       resendTimer?.cancel();
       resendSeconds = 0;
+    } else if (flow.step == 1 && section == _PatientSection.home) {
+      // login() intentionally resets the old session before re-entering auth.
+      _sections.add(_PatientSection.booking);
+    } else if (widget.landOnHomeAfterLogin &&
+        widget.settings.isFunctionalLocal &&
+        flow.step == 2 &&
+        flow.identity != null &&
+        !landedAfterLogin) {
+      landedAfterLogin = true;
+      _sections
+        ..clear()
+        ..add(_PatientSection.home);
     }
     if (mounted) setState(() {});
   }
@@ -137,6 +163,9 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
     super.dispose();
   }
 
+  bool get usesMidnightAuth =>
+      widget.settings.isFunctionalLocal && flow.session == null;
+
   Widget field(
     TextEditingController controller,
     String label, {
@@ -149,11 +178,39 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
     child: TextFormField(
       controller: controller,
       enabled: !flow.busy,
-      obscureText: secret,
+      obscureText: secret && !visiblePasswords.contains(controller),
       autocorrect: !secret,
       enableSuggestions: !secret,
       keyboardType: keyboard,
-      decoration: InputDecoration(labelText: label),
+      style: usesMidnightAuth
+          ? const TextStyle(color: MidnightAuthColors.ink)
+          : null,
+      cursorColor: usesMidnightAuth ? MidnightAuthColors.ice : null,
+      decoration:
+          (usesMidnightAuth
+                  ? midnightAuthDecoration(label)
+                  : InputDecoration(labelText: label))
+              .copyWith(
+                suffixIcon: secret && usesMidnightAuth
+                    ? IconButton(
+                        tooltip: visiblePasswords.contains(controller)
+                            ? 'Нууц үг нуух'
+                            : 'Нууц үг харах',
+                        onPressed: !flow.busy
+                            ? () => setState(() {
+                                if (!visiblePasswords.remove(controller)) {
+                                  visiblePasswords.add(controller);
+                                }
+                              })
+                            : null,
+                        icon: Icon(
+                          visiblePasswords.contains(controller)
+                              ? Icons.visibility_off_outlined
+                              : Icons.visibility_outlined,
+                        ),
+                      )
+                    : null,
+              ),
       validator: (v) {
         if (!optional && (v == null || v.trim().isEmpty)) {
           return 'Энэ талбарыг бөглөнө үү.';
@@ -167,15 +224,25 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
     VoidCallback action, {
     bool enabled = true,
     bool secondary = false,
-  }) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 6),
-    child: secondary
+  }) {
+    final canPress = !flow.busy && enabled;
+    final onPressed = canPress ? action : null;
+    final control = secondary
         ? OutlinedButton(
-            onPressed: !flow.busy && enabled ? action : null,
+            onPressed: onPressed,
             style: OutlinedButton.styleFrom(
-              foregroundColor: AppColors.navy,
+              foregroundColor: usesMidnightAuth
+                  ? MidnightAuthColors.ice
+                  : MidnightColors.accentOf(context),
+              backgroundColor: usesMidnightAuth
+                  ? MidnightAuthColors.field
+                  : null,
               minimumSize: const Size.fromHeight(52),
-              side: const BorderSide(color: AppColors.line),
+              side: BorderSide(
+                color: usesMidnightAuth
+                    ? MidnightAuthColors.border
+                    : MidnightColors.lineOf(context),
+              ),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(15),
               ),
@@ -183,10 +250,23 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
             child: Text(label),
           )
         : FilledButton(
-            onPressed: !flow.busy && enabled ? action : null,
+            onPressed: onPressed,
+            style: usesMidnightAuth
+                ? FilledButton.styleFrom(
+                    backgroundColor: MidnightAuthColors.action,
+                    foregroundColor: MidnightAuthColors.canvas,
+                    minimumSize: const Size(48, 52),
+                  )
+                : null,
             child: Text(label),
-          ),
-  );
+          );
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: usesMidnightAuth
+          ? MidnightPressFeedback(enabled: canPress, child: control)
+          : MidnightPress(enabled: canPress, child: control),
+    );
+  }
 
   Widget empty(String message) =>
       Padding(padding: const EdgeInsets.all(20), child: Text(message));
@@ -616,14 +696,22 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
                               key: ValueKey('otp-cell-$index'),
                               duration: clinicalMotion(context, 150),
                               decoration: BoxDecoration(
-                                color: index < code.text.length
-                                    ? AppColors.sky
-                                    : Colors.white,
+                                color: usesMidnightAuth
+                                    ? (index < code.text.length
+                                          ? MidnightAuthColors.field
+                                          : MidnightAuthColors.surface)
+                                    : (index < code.text.length
+                                          ? AppColors.sky
+                                          : Colors.white),
                                 borderRadius: BorderRadius.circular(11),
                                 border: Border.all(
                                   color: otpFocus.hasFocus && index == position
-                                      ? AppColors.blue
-                                      : AppColors.line,
+                                      ? (usesMidnightAuth
+                                            ? MidnightAuthColors.ice
+                                            : AppColors.blue)
+                                      : (usesMidnightAuth
+                                            ? MidnightAuthColors.border
+                                            : AppColors.line),
                                   width: otpFocus.hasFocus && index == position
                                       ? 2
                                       : 1,
@@ -636,9 +724,11 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
                                       child: SizedBox.square(
                                         key: ValueKey('otp-mask-$index'),
                                         dimension: 9,
-                                        child: const DecoratedBox(
+                                        child: DecoratedBox(
                                           decoration: BoxDecoration(
-                                            color: AppColors.navy,
+                                            color: usesMidnightAuth
+                                                ? MidnightAuthColors.ice
+                                                : AppColors.navy,
                                             shape: BoxShape.circle,
                                           ),
                                         ),
@@ -763,7 +853,7 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
           openProfileSettings,
           secondary: true,
         ),
-        button('Үйлчилгээ авах', flow.loadServices),
+        button('Үйлчилгээ авах', showProfile ? goToBooking : flow.loadServices),
       ] else if (flow.profileMissing)
         Form(
           key: profileKey,
@@ -782,7 +872,11 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
             ],
           ),
         ),
-      button('Профайлыг шинэчлэх', flow.loadProfile, secondary: true),
+      button(
+        'Профайлыг шинэчлэх',
+        () => flow.loadProfile(advance: !showProfile),
+        secondary: true,
+      ),
       button('Мэдэгдлийн тохиргоо', openNotificationSettings, secondary: true),
     ],
   );
@@ -825,9 +919,9 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
   Widget services() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      const Text(
+      Text(
         'Үйлчилгээ сонгон тайлбар, үнийн мэдээллийг харна уу.',
-        style: TextStyle(color: AppColors.muted, fontSize: 13),
+        style: TextStyle(color: MidnightColors.mutedOf(context), fontSize: 13),
       ),
       if (widget.settings.isAcademic)
         const Text(
@@ -856,7 +950,7 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
         ),
         const SizedBox(height: 8),
         OutlinedButton.icon(
-          onPressed: () => setState(() => showDashboard = true),
+          onPressed: openHome,
           icon: const Icon(Icons.home_outlined),
           label: const Text('Нүүр хуудас руу буцах'),
         ),
@@ -883,9 +977,9 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
       if (!flow.busy && flow.doctors.isEmpty)
         empty('Энэ үйлчилгээнд эмч олдсонгүй.'),
       if (flow.doctors.isNotEmpty) ...[
-        const Text(
+        Text(
           'Сонгосон үйлчилгээг үзүүлэх эмчээс нэгийг сонгоно уу.',
-          style: TextStyle(color: AppColors.muted),
+          style: TextStyle(color: MidnightColors.mutedOf(context)),
         ),
         const SizedBox(height: 14),
       ],
@@ -1050,7 +1144,9 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
         ),
         details(flow.appointment!),
         button('Төлбөрийн дэлгэрэнгүй', () => openPayment(flow.appointment!)),
-        button('Шинэ захиалга', flow.newBooking),
+        button('Миний захиалгуудыг харах', openHistory),
+        button('Нүүр хуудас руу буцах', openHome, secondary: true),
+        button('Шинэ захиалга', flow.newBooking, secondary: true),
       ] else if (flow.conflict) ...[
         const Text(
           'Сонгосон цаг боломжгүй болсон. Боломжит цагийг шинэчлээд дахин сонгоно уу.',
@@ -1134,12 +1230,30 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
     flow.loadAppointments(page);
   }
 
+  void openAppointmentDetail(int appointmentId) {
+    if (flow.busy || flow.session == null || !flow.api.authenticated) return;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => AppointmentDetailScreen(
+          flow: flow,
+          appointmentId: appointmentId,
+        ),
+      ),
+    );
+  }
+
   Widget historyAppointment(Appointment value) => Padding(
     padding: const EdgeInsets.only(bottom: 18),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         details(value),
+        if (widget.settings.isFunctionalLocal)
+          button(
+            'Захиалгын дэлгэрэнгүй харах',
+            () => openAppointmentDetail(value.id),
+            secondary: true,
+          ),
         if (reviewReader case final reader?) ...[
           button(
             'Туршилтын задаргаа харах',
@@ -1211,11 +1325,10 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
         secondary: true,
       ),
       button(
-        'Захиалгын алхам руу буцах',
-        () => setState(() {
-          showHistory = false;
-          reviewBookingId = null;
-        }),
+        _sections[_sections.length - 2] == _PatientSection.booking
+            ? 'Захиалгын алхам руу буцах'
+            : 'Өмнөх хэсэг рүү буцах',
+        navigateBack,
       ),
     ],
   );
@@ -1277,7 +1390,7 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
           context: context,
           showDragHandle: true,
           isScrollControlled: true,
-          backgroundColor: AppColors.paper,
+          backgroundColor: MidnightColors.canvasOf(context),
           builder: (sheetContext) => SafeArea(
             child: FractionallySizedBox(
               heightFactor: 0.8,
@@ -1425,33 +1538,101 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
     6 => slots(),
     _ => bookingReview(),
   };
-  void openHistory() {
-    if (flow.busy || flow.session == null) return;
+  void selectSection(_PatientSection next) {
+    if (section == next) return;
+    FocusScope.of(context).unfocus();
     setState(() {
       reviewBookingId = null;
-      showHistory = true;
-      showDashboard = false;
+      final previous = _sections.indexOf(next);
+      if (previous >= 0) {
+        _sections.removeRange(previous + 1, _sections.length);
+      } else {
+        _sections.add(next);
+      }
     });
+    if (historyScroll.hasClients) historyScroll.jumpTo(0);
+  }
+
+  bool get canNavigateBack =>
+      !flow.busy && (showMidnightOnboarding || section != _PatientSection.home);
+
+  void openMidnightOnboarding() {
+    if (flow.busy ||
+        !usesMidnightAuth ||
+        section != _PatientSection.home ||
+        showMidnightOnboarding) {
+      return;
+    }
+    setState(() => showMidnightOnboarding = true);
+  }
+
+  void navigateBack() {
+    if (!canNavigateBack) return;
+    if (showMidnightOnboarding) {
+      setState(() => showMidnightOnboarding = false);
+      return;
+    }
+    if (section == _PatientSection.booking &&
+        (reviewingRegistrationEmail ||
+            flow.step > 2 ||
+            (flow.step == 2 && flow.session == null)) &&
+        !flow.uncertainBooking &&
+        flow.appointment == null) {
+      backFromVerification();
+      return;
+    }
+    if (section == _PatientSection.booking && flow.session == null) {
+      openHome();
+      if (usesMidnightAuth) openMidnightOnboarding();
+      return;
+    }
+    selectSection(_sections[_sections.length - 2]);
+  }
+
+  void openHome() {
+    if (flow.busy) return;
+    if (showMidnightOnboarding) {
+      setState(() => showMidnightOnboarding = false);
+      return;
+    }
+    if (flow.session == null && section != _PatientSection.home) {
+      flow.logout();
+      return;
+    }
+    selectSection(_PatientSection.home);
+  }
+
+  void openHistory() {
+    if (flow.busy || flow.session == null) return;
+    selectSection(_PatientSection.appointments);
     flow.loadAppointments(1);
   }
 
+  void openProfile() {
+    if (flow.busy || flow.session == null) return;
+    selectSection(_PatientSection.profile);
+    flow.loadProfile(advance: false);
+  }
+
   void goToBooking() {
-    if (flow.busy || flow.uncertainBooking) return;
-    setState(() {
-      showHistory = false;
-      showDashboard = false;
-    });
+    if (flow.busy) return;
+    if (usesMidnightAuth && section == _PatientSection.home) {
+      if (!showMidnightOnboarding) {
+        openMidnightOnboarding();
+        return;
+      }
+      setState(() => showMidnightOnboarding = false);
+    }
+    selectSection(_PatientSection.booking);
     if (flow.session == null) {
       if (flow.step == 0) flow.enterClinic();
     } else if (flow.step < 3) {
       flow.loadProfile();
-    } else if (flow.step == 3) {
-      flow.loadServices();
-    } else if (flow.appointment != null) {
-      flow.newBooking();
-    } else if (flow.step > 4) {
+    } else if (flow.step == 3 && flow.patient != null) {
       flow.loadServices();
     }
+    // An existing booking draft, committed result or uncertain request is
+    // resumed unchanged. Only the explicit New Booking action clears it.
   }
 
   Widget pageContent() {
@@ -1459,10 +1640,12 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const ClinicalPageIntro(
+          ClinicalPageIntro(
             eyebrow: 'Өмнөх болон удахгүй болох захиалгууд',
-            title: 'Миний захиалгууд',
-            titleKey: ValueKey('screen-title'),
+            title: widget.settings.isFunctionalLocal
+                ? 'Миний цагууд'
+                : 'Миний захиалгууд',
+            titleKey: const ValueKey('screen-title'),
           ),
           const SizedBox(height: 25),
           // The history view must report cancellation/loading feedback too.
@@ -1490,7 +1673,13 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
         ],
       );
     }
-    if (showDashboard || flow.step == 0) return home();
+    if (usesMidnightAuth && (section == _PatientSection.home)) {
+      return MidnightWelcome(
+        onContinue: openMidnightOnboarding,
+        enabled: !flow.busy,
+      );
+    }
+    if (section == _PatientSection.home) return home();
     const bookingTitles = {
       4: 'Танд ямар үйлчилгээ хэрэгтэй вэ?',
       5: 'Эмч сонгох',
@@ -1503,7 +1692,14 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
       6: 'АЛХАМ 03 / 04    •    Боломжит цаг',
       7: 'АЛХАМ 04 / 04    •    Баталгаажуулалт',
     };
-    final isBooking = flow.step >= 4;
+    final isBooking = !showProfile && flow.step >= 4;
+    final midnight = widget.settings.isFunctionalLocal;
+    final midnightStep = switch (flow.step) {
+      5 => 'АЛХАМ 01 / 03 · ЭМЧ',
+      6 => 'АЛХАМ 02 / 03 · ӨДӨР БА ЦАГ',
+      7 => 'АЛХАМ 03 / 03 · БАТАЛГААЖУУЛАЛТ',
+      _ => 'ҮЙЛЧИЛГЭЭНИЙ КАТАЛОГ',
+    };
     final title = reviewingRegistrationEmail
         ? emailReviewTitle
         : flow.step == 2 && flow.session != null
@@ -1512,21 +1708,42 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        ClinicalPageIntro(
-          eyebrow:
-              bookingEyebrows[flow.step] ??
-              (flow.step == 3 ? 'Миний бүртгэл' : 'Suvd Dent · Бүртгэл'),
-          title: bookingTitles[flow.step] ?? title,
-          titleKey: const ValueKey('screen-title'),
-          description: isBooking
-              ? null
-              : reviewingRegistrationEmail
-              ? 'Имэйл хаягаа нягталсны дараа код хүсээрэй.'
-              : flow.step == 2 && flow.session == null
-              ? null
-              : stepHint,
-          progress: isBooking ? (flow.step - 3) / 4 : null,
-        ),
+        if (usesMidnightAuth && (flow.step == 1 || flow.step == 2))
+          MidnightAuthIntro(
+            stage: reviewingRegistrationEmail
+                ? MidnightAuthStage.emailReview
+                : flow.step == 2
+                ? MidnightAuthStage.otp
+                : registering
+                ? MidnightAuthStage.registration
+                : MidnightAuthStage.login,
+          )
+        else
+          ClinicalPageIntro(
+            eyebrow:
+                (isBooking
+                    ? (midnight ? midnightStep : bookingEyebrows[flow.step])
+                    : null) ??
+                (showProfile || flow.step == 3
+                    ? 'Миний бүртгэл'
+                    : 'Suvd Dent · Бүртгэл'),
+            title: showProfile ? titles[3] : bookingTitles[flow.step] ?? title,
+            titleKey: const ValueKey('screen-title'),
+            description: showProfile || isBooking
+                ? null
+                : reviewingRegistrationEmail
+                ? 'Имэйл хаягаа нягталсны дараа код хүсээрэй.'
+                : flow.step == 2 && flow.session == null
+                ? null
+                : stepHint,
+            progress: isBooking
+                ? midnight
+                      ? flow.step >= 5
+                            ? (flow.step - 4) / 3
+                            : null
+                      : (flow.step - 3) / 4
+                : null,
+          ),
         if (isBooking && (flow.service != null || flow.doctor != null)) ...[
           const SizedBox(height: 18),
           Card(
@@ -1567,7 +1784,9 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
           ),
         if (flow.notice != null)
           Semantics(liveRegion: true, child: Text(flow.notice!)),
-        if (flow.step == 1 || (flow.step == 2 && flow.session == null))
+        if (showProfile)
+          profile()
+        else if (flow.step == 1 || (flow.step == 2 && flow.session == null))
           TweenAnimationBuilder<double>(
             key: ValueKey((flow.step, reviewingRegistrationEmail)),
             duration: clinicalMotion(context, 180),
@@ -1584,95 +1803,81 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
 
   @override
   Widget build(BuildContext context) => PopScope(
-    canPop: !showHistory && flow.step == 0,
+    canPop:
+        section == _PatientSection.home &&
+        !showMidnightOnboarding &&
+        !flow.busy,
     onPopInvokedWithResult: (didPop, result) {
-      if (!didPop) {
-        if (showHistory) {
-          setState(() => showHistory = false);
-        } else {
-          backFromVerification();
-        }
-      }
+      if (!didPop) navigateBack();
     },
     child: Scaffold(
-      appBar: ClinicalHeader(
-        onBack: showHistory
-            ? () => setState(() => showHistory = false)
-            : flow.step > 0 &&
-                  !flow.busy &&
-                  !flow.uncertainBooking &&
-                  flow.appointment == null
-            ? backFromVerification
-            : null,
-        actions: [
-          if (flow.session != null)
-            IconButton(
-              tooltip: 'Мэдэгдлийн тохиргоо',
-              onPressed: flow.busy ? null : openNotificationSettings,
-              icon: const Icon(Icons.notifications_outlined),
+      appBar: showMidnightOnboarding
+          ? AppBar(
+              automaticallyImplyLeading: false,
+              backgroundColor: MidnightAuthColors.canvas,
+              foregroundColor: MidnightAuthColors.ink,
+              leading: IconButton(
+                key: const ValueKey('back-button'),
+                tooltip: 'Буцах',
+                onPressed: navigateBack,
+                icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 19),
+              ),
+              title: const Text('Танилцуулга'),
+            )
+          : ClinicalHeader(
+              onBack: canNavigateBack ? navigateBack : null,
+              actions: [
+                if (flow.session != null)
+                  IconButton(
+                    tooltip: 'Мэдэгдлийн тохиргоо',
+                    onPressed: flow.busy ? null : openNotificationSettings,
+                    icon: const Icon(Icons.notifications_outlined),
+                  ),
+                if (flow.session != null)
+                  IconButton(
+                    tooltip: 'Миний захиалгууд',
+                    onPressed: flow.busy ? null : openHistory,
+                    icon: const Icon(Icons.event_note_outlined),
+                  ),
+                if (flow.step > 0)
+                  IconButton(
+                    tooltip: 'Гарах / Эмнэлэг дахин сонгох',
+                    onPressed: flow.busy ? null : flow.logout,
+                    icon: const Icon(Icons.logout),
+                  ),
+              ],
             ),
-          if (flow.session != null)
-            IconButton(
-              tooltip: 'Миний захиалгууд',
-              onPressed: flow.busy ? null : openHistory,
-              icon: const Icon(Icons.event_note_outlined),
-            ),
-          if (flow.step > 0)
-            IconButton(
-              tooltip: 'Гарах / Эмнэлэг дахин сонгох',
-              onPressed: flow.busy ? null : flow.logout,
-              icon: const Icon(Icons.logout),
-            ),
-        ],
-      ),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 760),
-            child: ListView(
-              controller: historyScroll,
-              key: ValueKey((flow.step, showHistory)),
-              padding: EdgeInsets.fromLTRB(
-                MediaQuery.sizeOf(context).width < 400 ? 16 : 24,
-                24,
-                MediaQuery.sizeOf(context).width < 400 ? 16 : 24,
-                30,
-              ),
-              children: [pageContent()],
-            ),
+            child: showMidnightOnboarding
+                ? MidnightOnboarding(onStart: goToBooking, enabled: !flow.busy)
+                : ListView(
+                    controller: historyScroll,
+                    key: ValueKey((section, flow.step)),
+                    padding: EdgeInsets.fromLTRB(
+                      MediaQuery.sizeOf(context).width < 400 ? 16 : 24,
+                      24,
+                      MediaQuery.sizeOf(context).width < 400 ? 16 : 24,
+                      30,
+                    ),
+                    children: [pageContent()],
+                  ),
           ),
         ),
       ),
-      bottomNavigationBar: ClinicalNavigation(
-        activeIndex: showHistory
-            ? 2
-            : showDashboard || flow.step == 0
-            ? 0
-            : 1,
-        onHome: flow.busy || flow.uncertainBooking || flow.appointment != null
-            ? null
-            : () {
-                if (flow.session == null) {
-                  flow.logout();
-                } else {
-                  setState(() {
-                    showHistory = false;
-                    showDashboard = true;
-                  });
-                }
-              },
-        onBook: goToBooking,
-        onAppointments: flow.session == null ? null : openHistory,
-        onProfile: flow.session == null || flow.busy
-            ? null
-            : () {
-                setState(() {
-                  showHistory = false;
-                  showDashboard = false;
-                });
-                flow.loadProfile();
-              },
-      ),
+      bottomNavigationBar: showMidnightOnboarding
+          ? null
+          : ClinicalNavigation(
+              activeIndex: section.index,
+              onHome: flow.busy ? null : openHome,
+              onBook: flow.busy ? null : goToBooking,
+              onAppointments: flow.session == null || flow.busy
+                  ? null
+                  : openHistory,
+              onProfile: flow.session == null || flow.busy ? null : openProfile,
+            ),
     ),
   );
 }

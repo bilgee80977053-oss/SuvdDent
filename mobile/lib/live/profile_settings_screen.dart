@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'live_flow_controller.dart';
+import 'live_presentation.dart' show PatientPageHeading;
 import 'models.dart';
 
 /// Edits only the authenticated patient's profile through PUT /api/Patients/me.
@@ -48,7 +49,9 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
     final raw = profile.dateOfBirth;
     _birthDateProvided = raw != null && raw.trim().isNotEmpty;
     _birthDate = _birthDateProvided
-        ? DateTime.tryParse(raw!.substring(0, raw.length < 10 ? raw.length : 10))
+        ? DateTime.tryParse(
+            raw!.substring(0, raw.length < 10 ? raw.length : 10),
+          )
         : null;
   }
 
@@ -99,7 +102,8 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
           : null,
       address: _address.text.trim().isEmpty ? null : _address.text.trim(),
     );
-    if (!mounted || !identical(flow.session, session) ||
+    if (!mounted ||
+        !identical(flow.session, session) ||
         flow.patient?.id != patientId) {
       return;
     }
@@ -129,13 +133,13 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
             child: ListView(
               padding: const EdgeInsets.all(22),
               children: [
-                Text('Миний мэдээлэл',
-                    style: Theme.of(context).textTheme.headlineSmall),
-                const SizedBox(height: 8),
-                const Text(
-                  'Өөрийн эмнэлгийн бүртгэл дэх нэр, холбоо барих утас, '
-                  'төрсөн огноо, хаягаа шинэчилнэ. Утас солих нь '
-                  'тухайн дугаарыг автоматаар баталгаажуулахгүй.',
+                const PatientPageHeading(
+                  icon: Icons.person_outline_rounded,
+                  title: 'Миний мэдээлэл',
+                  description:
+                      'Өөрийн эмнэлгийн бүртгэл дэх нэр, холбоо барих утас, '
+                      'төрсөн огноо, хаягаа шинэчилнэ. Утас солих нь '
+                      'тухайн дугаарыг автоматаар баталгаажуулахгүй.',
                 ),
                 const SizedBox(height: 22),
                 Form(
@@ -148,11 +152,14 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
                         enabled: _canEdit,
                         maxLength: 120,
                         textCapitalization: TextCapitalization.words,
-                        decoration: const InputDecoration(labelText: 'Овог, нэр'),
+                        decoration: const InputDecoration(
+                          labelText: 'Овог, нэр',
+                          prefixIcon: Icon(Icons.badge_outlined),
+                        ),
                         validator: (value) =>
                             value == null || value.trim().isEmpty
-                                ? 'Нэрээ оруулна уу.'
-                                : null,
+                            ? 'Нэрээ оруулна уу.'
+                            : null,
                       ),
                       const SizedBox(height: 10),
                       TextFormField(
@@ -160,11 +167,15 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
                         enabled: _canEdit,
                         maxLength: 8,
                         keyboardType: TextInputType.phone,
-                        decoration: const InputDecoration(labelText: 'Утасны дугаар'),
+                        decoration: const InputDecoration(
+                          labelText: 'Утасны дугаар',
+                          prefixIcon: Icon(Icons.phone_outlined),
+                        ),
                         validator: (value) =>
-                            value != null && RegExp(r'^\d{8}$').hasMatch(value.trim())
-                                ? null
-                                : '8 оронтой утасны дугаар оруулна уу.',
+                            value != null &&
+                                RegExp(r'^\d{8}$').hasMatch(value.trim())
+                            ? null
+                            : '8 оронтой утасны дугаар оруулна уу.',
                       ),
                       const SizedBox(height: 10),
                       TextFormField(
@@ -173,15 +184,19 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
                         maxLength: 250,
                         maxLines: 2,
                         decoration: const InputDecoration(
-                            labelText: 'Хаяг (заавал биш)'),
+                          labelText: 'Хаяг (заавал биш)',
+                          prefixIcon: Icon(Icons.location_on_outlined),
+                        ),
                       ),
                       const SizedBox(height: 12),
                       OutlinedButton.icon(
                         onPressed: _canEdit ? _chooseDate : null,
                         icon: const Icon(Icons.calendar_today_outlined),
-                        label: Text(_birthDate != null
-                            ? 'Төрсөн огноо: ${_date(_birthDate!)}'
-                            : 'Төрсөн огноо сонгох (заавал биш)'),
+                        label: Text(
+                          _birthDate != null
+                              ? 'Төрсөн огноо: ${_date(_birthDate!)}'
+                              : 'Төрсөн огноо сонгох (заавал биш)',
+                        ),
                       ),
                       if (_birthDateProvided)
                         TextButton(
@@ -200,13 +215,19 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
                         const Text('Хадгалж байна…'),
                       ],
                       if (flow.error != null) ...[
-                        Text(flow.error!,
-                            style: TextStyle(
-                                color: Theme.of(context).colorScheme.error)),
+                        Text(
+                          flow.error!,
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.error,
+                          ),
+                        ),
                         const SizedBox(height: 12),
                       ],
                       if (flow.notice != null) ...[
-                        Text(flow.notice!, key: const ValueKey('profile-save-status')),
+                        Text(
+                          flow.notice!,
+                          key: const ValueKey('profile-save-status'),
+                        ),
                         const SizedBox(height: 12),
                       ],
                       FilledButton.icon(
@@ -218,7 +239,9 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
                         onPressed: _canEdit
                             ? () async {
                                 await flow.loadProfile();
-                                if (mounted && _authenticated && flow.error == null) {
+                                if (mounted &&
+                                    _authenticated &&
+                                    flow.error == null) {
                                   setState(_loadFields);
                                 }
                               }

@@ -6,11 +6,13 @@ import os
 from pathlib import Path
 import queue
 import re
+import shutil
 import socket
 import ssl
 import subprocess
 import tempfile
 import threading
+import time
 import urllib.request
 from zipfile import ZipFile
 
@@ -46,11 +48,45 @@ def run_rejected(command, directory, env, marker):
         raise RuntimeError(f"Expected launcher rejection {marker} (exit {result.returncode}; tags {categories[:8]}).")
 
 
+@contextlib.contextmanager
+def owned_temporary_directory(prefix):
+    """Give Windows a short, bounded window to release our extracted DLLs."""
+    directory = tempfile.mkdtemp(prefix=prefix)
+    try:
+        yield directory
+    finally:
+        deadline = time.monotonic() + 12
+        while True:
+            try:
+                shutil.rmtree(directory)
+                break
+            except OSError as error:
+                # A terminated Windows process or scanner can briefly retain
+                # a DLL handle. Do not skip cleanup or suppress other failures.
+                if getattr(error, "winerror", None) not in {5, 32, 145} or time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.25)
+
+
+def await_owned_listener_stop(port):
+    deadline = time.monotonic() + 10
+    while True:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as connection:
+            connection.settimeout(0.25)
+            if connection.connect_ex(("127.0.0.1", port)) != 0:
+                return
+        if time.monotonic() >= deadline:
+            raise RuntimeError("The owned functional test launcher did not release its HTTPS port.")
+        time.sleep(0.25)
+
+
 def main():
     args = argparse.ArgumentParser(description=__doc__)
     args.add_argument("package", type=Path)
     args.add_argument("revision")
     args.add_argument("--ca-file", type=Path, required=True)
+    args.add_argument("--midnight", action="store_true",
+                      help="Require Midnight's themed entry action before functional login.")
     args.add_argument("--browser", action="append", required=True, metavar="NAME=PATH")
     config = args.parse_args()
     if os.name != "nt" or not re.fullmatch(r"[0-9a-f]{40}", config.revision):
@@ -66,8 +102,8 @@ def main():
     if {item[0] for item in browsers} != {"Chrome", "Edge"}:
         args.error("Pass actual Chrome and Edge executables.")
 
-    with tempfile.TemporaryDirectory(prefix="suvddent-functional-smoke-") as folder, \
-         tempfile.TemporaryDirectory(prefix="suvddent-functional-data-") as data:
+    with owned_temporary_directory("suvddent-functional-smoke-") as folder, \
+         owned_temporary_directory("suvddent-functional-data-") as data:
         parent = Path(folder).resolve()
         with ZipFile(config.package) as zip_file:
             reject_writes_or_links(zip_file, parent)
@@ -105,6 +141,7 @@ def main():
                                    errors="replace", creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
             events = queue.Queue()
             markers = []
+            success = False
             try:
                 def capture():
                     for line in app.stdout:
@@ -139,14 +176,15 @@ def main():
                             raise RuntimeError(f"Incorrect application asset MIME at {route}.")
                 for name, path in browsers:
                     validate_browser(name, path, ALTERNATE_PORT, ALTERNATE_PORT, DIRECTOR_PASSWORD,
-                                     functional=True, identifier=DIRECTOR_PHONE)
-                print("Windows functional ZIP: busy port preserved, duplicate rejected, HTTPS health and genuine Chrome/Edge UI + login passed. No external email sent.")
+                                     functional=True, identifier=DIRECTOR_PHONE, midnight=config.midnight)
             finally:
                 if app.poll() is None:
                     subprocess.run(["taskkill", "/PID", str(app.pid), "/T", "/F"],
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
-                    with contextlib.suppress(subprocess.TimeoutExpired):
-                        app.wait(timeout=12)
+                    app.wait(timeout=12)
+                if success:
+                    await_owned_listener_stop(ALTERNATE_PORT)
+    print("Windows functional ZIP: owned process stopped and temp files removed; busy port preserved, duplicate rejected, HTTPS health and Chrome/Edge UI + login passed. No external email sent.")
 
 
 if __name__ == "__main__":
