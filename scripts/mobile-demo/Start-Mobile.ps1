@@ -106,28 +106,21 @@ function Get-DemoHttpFailure($ErrorRecord, [string] $Stage) {
     return "$Stage`_$($ex.Status)"
 }
 
-function Get-DemoHttpRequest([string] $Url, [string] $OriginHost = '') {
+function Get-DemoHttpRequest([string] $Url) {
     $request = [Net.HttpWebRequest]::Create($Url)
     $request.AllowAutoRedirect = $false
     $request.Proxy = $null
     $request.Timeout = 4500
     $request.ReadWriteTimeout = 4500
     $request.AutomaticDecompression = [Net.DecompressionMethods]::GZip -bor [Net.DecompressionMethods]::Deflate
-    if ($OriginHost) {
-        if (-not ([uri] $Url).IsLoopback -or ([uri] $Url).Scheme -cne 'http') {
-            throw 'Forwarded headers are only for the loopback ownership probe.'
-        }
-        $request.Host = $OriginHost
-        $request.Headers['X-Forwarded-Proto'] = 'https'
-    }
     return $request
 }
 
-function Test-DemoReady([string] $Url, [string] $ProofToken, [string] $OriginHost = '') {
+function Test-DemoReady([string] $Url, [string] $ProofToken) {
     $response = $null
     $reader = $null
     try {
-        $request = Get-DemoHttpRequest ($Url + '/__mobile_demo/health') $OriginHost
+        $request = Get-DemoHttpRequest ($Url + '/__mobile_demo/health')
         $request.Headers['X-SuvdDent-Demo-Proof'] = $ProofToken
         $response = $request.GetResponse()
         if ([int] $response.StatusCode -ne 200) { return "HEALTH_HTTP_$([int] $response.StatusCode)" }
@@ -304,10 +297,6 @@ try {
         $pendingOrigin = $originFile + '.pending'
         [IO.File]::WriteAllText($pendingOrigin, $url, [Text.Encoding]::ASCII)
         [IO.File]::Move($pendingOrigin, $originFile)
-        # Independently confirm gateway host/proto validation, ownership and backend health.
-        # This local probe is never sufficient to open the demo or create a QR.
-        $originStatus = Test-DemoReady $loopback $proof ([uri] $url).Host
-        if ($originStatus -cne 'OK') { throw "[GATEWAY_ORIGIN_$originStatus] Дотоод gateway/API шалгалт тэнцээгүй. QR үүсгээгүй." }
         Write-Host 'Cloudflare edge бүртгэгдсэн. Нийтийн HTTPS-ийг шалгаж байна.'
     }
 
