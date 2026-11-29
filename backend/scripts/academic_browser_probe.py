@@ -4,6 +4,7 @@ import hashlib
 import itertools
 import json
 import os
+import re
 from pathlib import Path
 import socket
 import struct
@@ -142,30 +143,90 @@ WALK = """
 """
 
 
+def start_browser(binary, client, profile, functional):
+    attempts = (False, True) if functional else (False,)
+    for fixed_debug_port in attempts:
+        run_dir = profile / ("retry" if fixed_debug_port else "first") if functional else profile
+        run_dir.mkdir(exist_ok=True)
+        marker = run_dir / "DevToolsActivePort"
+        if fixed_debug_port:
+            # Use a fresh loopback-only DevTools endpoint if Chromium did not
+            # write the ephemeral port file. Never attach to an existing tab.
+            with socket.socket() as slot:
+                slot.bind(("127.0.0.1", 0))
+                port = slot.getsockname()[1]
+        else:
+            port = 0
+        flags = ["--headless" if fixed_debug_port else "--headless=new",
+                 f"--remote-debugging-port={port}", "--remote-debugging-address=127.0.0.1",
+                 f"--user-data-dir={run_dir}", "--no-first-run", "--no-default-browser-check",
+                 "--disable-background-networking", "--disable-component-update", "--disable-sync",
+                 "--disable-dev-shm-usage", "--window-size=390,844", "about:blank"]
+        if functional:
+            flags[0:0] = ["--disable-gpu", "--no-proxy-server"]
+        if os.name != "nt":
+            flags.insert(0, "--no-sandbox")
+        log = run_dir / "startup.log"
+        with log.open("wb") as output:
+            process = subprocess.Popen([str(binary), *flags], stdout=output, stderr=subprocess.STDOUT)
+        deadline = time.monotonic() + (40 if functional else 20)
+        while process.poll() is None and time.monotonic() < deadline:
+            try:
+                try:
+                    actual_port = int(marker.read_text(encoding="ascii").splitlines()[0])
+                except (OSError, IndexError, ValueError):
+                    # Read only the launched process's own log for a fixed-format
+                    # endpoint marker, then verify a new blank page on localhost.
+                    output = log.read_text(encoding="utf-8", errors="replace")[-8192:]
+                    advertised = re.search(r"DevTools listening on ws://127[.]0[.]0[.]1:([0-9]{1,5})/devtools/browser/", output)
+                    if advertised is None:
+                        time.sleep(0.15)
+                        continue
+                    actual_port = int(advertised.group(1))
+                if not 1024 <= actual_port <= 65535 or fixed_debug_port and actual_port != port:
+                    raise RuntimeError("Unexpected DevTools port advertised by the test browser.")
+                with client.open(f"http://127.0.0.1:{actual_port}/json/list", timeout=2) as response:
+                    pages = json.load(response)
+                endpoint = next((page["webSocketDebuggerUrl"] for page in pages
+                                 if page["type"] == "page" and page["url"] == "about:blank"), None)
+                if endpoint and process.poll() is None:
+                    return process, endpoint
+            except (OSError, RuntimeError, ValueError, IndexError, KeyError):
+                pass
+            time.sleep(0.15)
+        status = process.poll()
+        stop_browser(process)
+        # Never emit URLs or raw browser logs.
+        lower = log.read_text(encoding="utf-8", errors="replace")[:8000].lower()
+        known = [message for message in ("access is denied", "process singleton", "failed to create",
+                 "remote debugging", "devtools listening", "gpu process", "crashpad") if message in lower]
+        if functional:
+            print(f"Windows Chromium launch attempt: exited={status}, detected={known}.", flush=True)
+    raise RuntimeError(f"{binary.name} never exposed a local DevTools endpoint.")
+
+
+def stop_browser(process):
+    if process.poll() is None:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                           capture_output=True, timeout=10)
+        else:
+            process.terminate()
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=5)
+
+
 def validate_browser(name, executable, api_port, web_port, password, *,
                      functional=False, identifier="school-patient@example.invalid"):
     binary = Path(executable).resolve(strict=True)
     client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     with tempfile.TemporaryDirectory(prefix="suvddent-browser-") as profile:
-        flags = ["--headless=new", "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1",
-                 f"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check",
-                 "--disable-background-networking", "--disable-component-update", "--disable-sync",
-                 "--disable-dev-shm-usage", "--window-size=390,844", "about:blank"]
-        if os.name != "nt":
-            flags.insert(0, "--no-sandbox")
-        process = subprocess.Popen([str(binary), *flags], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        process, endpoint = start_browser(binary, client, Path(profile), functional)
         protocol = None
         try:
-            marker = Path(profile) / "DevToolsActivePort"
-            deadline = time.monotonic() + 20
-            while not marker.exists():
-                if process.poll() is not None or time.monotonic() >= deadline:
-                    raise RuntimeError(f"{name} did not start headlessly.")
-                time.sleep(0.1)
-            port = int(marker.read_text(encoding="ascii").splitlines()[0])
-            with client.open(f"http://127.0.0.1:{port}/json/list", timeout=8) as response:
-                targets = json.load(response)
-            endpoint = next(page["webSocketDebuggerUrl"] for page in targets if page["type"] == "page")
             protocol = DevTools(endpoint, api_port, web_port, functional)
             protocol.command("Page.enable")
             protocol.command("Network.enable")
@@ -173,7 +234,12 @@ def validate_browser(name, executable, api_port, web_port, password, *,
                              deviceScaleFactor=1, mobile=False)
             protocol.command("Fetch.enable", patterns=[{"urlPattern": "http*://*"}])
             origin = f"https://localhost:{web_port}" if functional else f"http://127.0.0.1:{web_port}"
-            protocol.command("Page.navigate", url=f"{origin}/")
+            navigation = protocol.command("Page.navigate", url=f"{origin}/")
+            if navigation.get("errorText"):
+                error = navigation["errorText"]
+                if not error.startswith("net::ERR_") or not error.replace("net::ERR_", "").replace("_", "").isalnum():
+                    error = "navigation error"
+                raise RuntimeError(f"{name} could not open the packaged application: {error}.")
             deadline = time.monotonic() + 25
             find_home = "(() => {" + WALK + """
               const activation = find('flt-semantics-placeholder')[0];
@@ -255,13 +321,4 @@ def validate_browser(name, executable, api_port, web_port, password, *,
         finally:
             if protocol is not None:
                 protocol.close()
-            if process.poll() is None:
-                if os.name == "nt":
-                    subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], capture_output=True, timeout=10)
-                else:
-                    process.terminate()
-                try:
-                    process.wait(timeout=10)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait(timeout=5)
+            stop_browser(process)
