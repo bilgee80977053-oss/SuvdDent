@@ -20,6 +20,7 @@ if (!/^[A-Za-z0-9]{16,96}$/.test(pin) || !/^[A-Za-z0-9]{32,96}$/.test(proof) || 
   throw Error('Missing independent Mobile demo access and readiness credentials');
 }
 const localOnly = env.SUVDDENT_DEMO_LOCAL_ONLY === '1';
+const functional = env.SUVDDENT_DEMO_FUNCTIONAL === '1';
 const originFile = env.SUVDDENT_DEMO_ORIGIN_FILE;
 const render = env.SUVDDENT_DEMO_RENDER === '1';
 function exactHttps(raw) {
@@ -82,8 +83,8 @@ function landing(res, failed = false) {
   write(res, failed ? 403 : 200, `<!doctype html><html lang="mn"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>SuvdDent</title>
 <style>body{margin:0;min-height:100dvh;display:grid;place-items:center;background:#060b16;color:#f5f8ff;font:1rem system-ui,sans-serif}main{width: min(27rem,calc(100% - 4rem));border:1px solid #243657;border-radius:22px;padding:1.5rem;background:#0b1426}h1{margin:.4rem 0}p{color:#bdcbe1;line-height:1.5}input,button{box-sizing:border-box;display:block;width:100%;min-height:48px;margin:.6rem 0;padding:.6rem .9rem;border:1px solid #446287;border-radius:10px;font:inherit}button{background:#287bff;color:#060b16;font-weight:700}input{background:#14233c;color:#f5f8ff}small{color:#67c7ff}</style></head>
-<body><main><small>SuvdDent</small><h1>Гар утасны туршилт</h1>
-<p>Зөвхөн зохиомол мэдээлэл ашиглана. Бодит имэйл илгээхгүй.</p>
+<body><main><small>SuvdDent</small><h1>${functional ? 'Гар утсанд нэвтрэх' : 'Гар утасны туршилт'}</h1>
+<p>${functional ? 'Баталгаажуулах кодыг зөвшөөрсөн имэйл хаягаар илгээнэ. Эмнэлгийн бодит өгөгдөл бүү оруул.' : 'Зөвхөн зохиомол мэдээлэл ашиглана. Бодит имэйл илгээхгүй.'}</p>
 ${failed ? '<p role="alert">Хандалтын код таарахгүй байна.</p>' : ''}
 <form method="post" action="/__mobile_demo/access"><label for="pin">Демо хандалтын код</label>
 <input id="pin" name="pin" type="password" autocomplete="off" maxlength="96" required><button>Демо нээх</button></form></main></body></html>`, 'text/html; charset=utf-8');

@@ -13,7 +13,8 @@ namespace DentalApi.Services;
 public sealed record RegistrationOtpResult(int Status, object Body, int? RetryAfter = null);
 
 public sealed class RegistrationOtpService(AppDbContext db, VerificationService codes, EmailService email,
-    IPhoneVerificationSmsSender sms, TimeProvider clock, IDataProtectionProvider protection)
+    IPhoneVerificationSmsSender sms, TimeProvider clock, IDataProtectionProvider protection,
+    IEnumerable<IRegistrationConfirmationSink> confirmations)
 {
     private const string Accepted = "reg-choice";
     private const string Delivering = "reg-choice-pending";
@@ -314,11 +315,31 @@ public sealed class RegistrationOtpService(AppDbContext db, VerificationService 
             user.IsActive = true;
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
+            if (user.IsEmailVerified && user.Email is { } verifiedEmail)
+                await TrySendConfirmationAsync(verifiedEmail, clinic, userId);
             return new(200, new { message = "Бүртгэл амжилттай баталгаажлаа", userId });
         }
         catch (Exception error) when (DatabaseCompatibility.IsConflict(error, sqliteUnique: true))
         {
             return Conflict();
+        }
+    }
+
+    private async Task TrySendConfirmationAsync(string address, int clinicId, int userId)
+    {
+        foreach (var sink in confirmations)
+        {
+            try
+            {
+                // Account is already committed, and replay cannot consume its OTP again.
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+                await sink.SendAsync(address, FormattableString.Invariant($"registration-confirmed-{clinicId}-{userId}"),
+                    deadline.Token);
+            }
+            catch (Exception)
+            {
+                // Mail failure must never deactivate the verified account or expose SMTP details.
+            }
         }
     }
 

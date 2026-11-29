@@ -87,12 +87,10 @@ public class AuthController(
         var phone = r.Phone?.Trim();
         var email = r.Email?.Trim().ToLowerInvariant();
 
-        if (registrationPolicies.Any(policy =>
-            !policy.Permits(phone, email, r.VerificationMethod, r.ClinicId)))
-            return BadRequest(new
-            {
-                error = "Туршилтад @example.invalid хаяг ашиглана уу. Утас хоосон эсвэл 0000-ээр эхэлсэн 8 цифр байна."
-            });
+        var rejectedBy = registrationPolicies.FirstOrDefault(policy =>
+            !policy.Permits(phone, email, r.VerificationMethod, r.ClinicId));
+        if (rejectedBy is not null)
+            return BadRequest(new { error = rejectedBy.RejectionMessage });
 
         if (string.IsNullOrWhiteSpace(r.FullName))
             return BadRequest(new { error = "Нэр шаардлагатай" });

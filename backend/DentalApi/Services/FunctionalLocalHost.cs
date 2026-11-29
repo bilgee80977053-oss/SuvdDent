@@ -11,9 +11,10 @@ using Microsoft.EntityFrameworkCore;
 namespace DentalApi.Services;
 
 // Explicitly separate from ordinary server startup and the synthetic academic runner.
-internal sealed record FunctionalLocalOptions(int Port, string DataDirectory, bool DemoCatalog)
+internal sealed record FunctionalLocalOptions(int Port, string DataDirectory, bool DemoCatalog, bool MobileServer = false)
 {
-    internal static bool Requested(string[] args) => args.Contains("--functional-local", StringComparer.Ordinal);
+    internal static bool Requested(string[] args) => args.Contains("--functional-local", StringComparer.Ordinal) ||
+        args.Contains("--functional-mobile-server", StringComparer.Ordinal);
 
     internal static FunctionalLocalOptions Parse(string[] args)
     {
@@ -21,11 +22,13 @@ internal sealed record FunctionalLocalOptions(int Port, string DataDirectory, bo
         string? directory = null;
         var demo = false;
         var local = false;
+        var mobile = false;
         for (var i = 0; i < args.Length; i++)
         {
             switch (args[i])
             {
-                case "--functional-local" when !local: local = true; break;
+                case "--functional-local" when !local && !mobile: local = true; break;
+                case "--functional-mobile-server" when !local && !mobile: mobile = true; break;
                 case "--functional-demo-catalog" when !demo: demo = true; break;
                 case "--functional-port" when !port.HasValue && i + 1 < args.Length:
                     if (!int.TryParse(args[++i], NumberStyles.None, CultureInfo.InvariantCulture, out var number)
@@ -40,13 +43,13 @@ internal sealed record FunctionalLocalOptions(int Port, string DataDirectory, bo
                 default: throw Usage();
             }
         }
-        return local && port.HasValue && directory is not null
-            ? new(port.Value, Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory)), demo)
+        return (local || mobile) && port.HasValue && directory is not null
+            ? new(port.Value, Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory)), demo, mobile)
             : throw Usage();
     }
 
     private static FunctionalLocalFailure Usage() => new(
-        "Usage: --functional-local --functional-port 7235 --functional-data-dir <absolute local directory> [--functional-demo-catalog]");
+        "Usage: --functional-local|--functional-mobile-server --functional-port 7235 --functional-data-dir <absolute local directory> [--functional-demo-catalog]");
 }
 
 internal sealed class FunctionalLocalFailure(string diagnostic) : Exception(diagnostic);
@@ -64,21 +67,17 @@ internal static class FunctionalLocalHost
     {
         var basePath = AppContext.BaseDirectory;
         var webPath = Path.Combine(basePath, "wwwroot");
-        if (!File.Exists(Path.Combine(webPath, "index.html")) ||
-            !File.Exists(Path.Combine(webPath, "flutter_bootstrap.js")))
+        if (!options.MobileServer && (!File.Exists(Path.Combine(webPath, "index.html")) ||
+            !File.Exists(Path.Combine(webPath, "flutter_bootstrap.js"))))
             throw new FunctionalLocalFailure("Published Flutter web files are missing from runtime/wwwroot.");
 
-        // User Secrets is the sole input for Gmail/optional initial director settings.
-        // It is deliberately read separately and not merged into any application provider.
-        IConfigurationRoot secrets;
-        try { secrets = new ConfigurationBuilder().AddUserSecrets<Program>(optional: true).Build(); }
-        catch (Exception error) when (error is IOException or InvalidDataException or FormatException or UnauthorizedAccessException)
-        {
-            throw new FunctionalLocalFailure("[GMAIL_CONFIG] The existing DentalApi User Secrets could not be read.");
-        }
+        // Desktop uses its original User Secrets. The separate mobile child
+        // reads only its launcher-provided Gmail keys, never User Secrets.
+        var mail = options.MobileServer ? MobileFunctionalMail.ReadEnvironment() : ReadLocalUserSecrets();
         var store = options.DataDirectory;
-        var ownership = Path.Combine(store, OwnershipFile);
-        var file = Path.Combine(store, DatabaseFile);
+        var ownership = Path.Combine(store,
+            options.MobileServer ? ".suvddent-functional-mobile-v1" : OwnershipFile);
+        var file = Path.Combine(store, options.MobileServer ? "SuvdDent.Functional.mobile.sqlite" : DatabaseFile);
         var lockFile = Path.Combine(store, LockFile);
         var keys = Path.Combine(store, KeysDirectory);
         var site = Path.TrimEndingDirectorySeparator(Path.GetFullPath(basePath));
@@ -87,13 +86,22 @@ internal static class FunctionalLocalHost
             string.Equals(store, Path.GetPathRoot(store), StringComparison.OrdinalIgnoreCase))
             throw new FunctionalLocalFailure("[LOCAL_DATA] Use a separate, private local data directory, not the runtime directory or drive root.");
 
-        var mail = Settings(secrets);
         CheckNotLinked(store, site);
-        try { Directory.CreateDirectory(store); }
+        try
+        {
+            if (options.MobileServer && !OperatingSystem.IsWindows())
+                Directory.CreateDirectory(store, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            else
+                Directory.CreateDirectory(store);
+        }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             throw new FunctionalLocalFailure("[LOCAL_DATA] The private data directory could not be opened or created.");
         }
+        if (options.MobileServer && !OperatingSystem.IsWindows() &&
+            (File.GetUnixFileMode(store) & (UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute |
+                UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute)) != 0)
+            throw new FunctionalLocalFailure("[LOCAL_DATA] The mobile data directory must be private to the current account (0700).");
         CheckStoreFiles(ownership, file, lockFile, keys);
         foreach (var entry in Directory.EnumerateFileSystemEntries(store))
         {
@@ -111,7 +119,7 @@ internal static class FunctionalLocalHost
         try
         {
             CheckStoreFiles(ownership, file, lockFile, keys);
-            var marker = "SuvdDent.Functional.Local/v1\n" + store;
+            var marker = (options.MobileServer ? "SuvdDent.Functional.Mobile/v1\n" : "SuvdDent.Functional.Local/v1\n") + store;
             if (File.Exists(ownership))
             {
                 if (!string.Equals(File.ReadAllText(ownership), marker, StringComparison.Ordinal) || !File.Exists(file))
@@ -133,7 +141,7 @@ internal static class FunctionalLocalHost
                 ApplicationName = typeof(Program).Assembly.GetName().Name,
                 EnvironmentName = Environments.Production,
                 ContentRootPath = basePath,
-                WebRootPath = webPath
+                WebRootPath = options.MobileServer ? null : webPath
             });
             // Never inherit user-secret DB settings, ASPNETCORE configured endpoints, injected
             // SMTP environment, forwarding, or application/development settings in this mode.
@@ -168,10 +176,15 @@ internal static class FunctionalLocalHost
             builder.Logging.AddSimpleConsole();
             builder.Logging.SetMinimumLevel(LogLevel.None);
             builder.WebHost.ConfigureKestrel(optionsBuilder =>
-                optionsBuilder.Listen(IPAddress.Loopback, options.Port, listener => listener.UseHttps()));
+            {
+                if (options.MobileServer)
+                    optionsBuilder.Listen(IPAddress.Loopback, options.Port);
+                else
+                    optionsBuilder.Listen(IPAddress.Loopback, options.Port, listener => listener.UseHttps());
+            });
 
             var protection = builder.Services.AddDataProtection()
-                .SetApplicationName("SuvdDentFunctionalLocal/v1")
+                .SetApplicationName(options.MobileServer ? "SuvdDentFunctionalMobile/v1" : "SuvdDentFunctionalLocal/v1")
                 .PersistKeysToFileSystem(new DirectoryInfo(keys));
             if (OperatingSystem.IsWindows()) protection.ProtectKeysWithDpapi();
 
@@ -182,6 +195,15 @@ internal static class FunctionalLocalHost
         {
             localLease.Dispose();
             throw;
+        }
+    }
+
+    private static Dictionary<string, string?> ReadLocalUserSecrets()
+    {
+        try { return Settings(new ConfigurationBuilder().AddUserSecrets<Program>(optional: true).Build()); }
+        catch (Exception error) when (error is IOException or InvalidDataException or FormatException or UnauthorizedAccessException)
+        {
+            throw new FunctionalLocalFailure("[GMAIL_CONFIG] The existing DentalApi User Secrets could not be read.");
         }
     }
 
@@ -233,16 +255,16 @@ internal static class FunctionalLocalHost
     private static void CheckStoreFiles(string marker, string file, string instance, string keys) =>
         CheckNotLinked(marker, file, instance, keys, file + "-wal", file + "-shm", file + "-journal");
 
-    internal static void ConfigureMiddleware(WebApplication app, int port)
+    internal static void ConfigureMiddleware(WebApplication app, int port, bool mobileServer = false)
     {
         app.Use(async (context, next) =>
         {
             var host = context.Request.Host;
             var isLocal = context.Connection.RemoteIpAddress is { } ip && IPAddress.IsLoopback(ip) &&
                 (host.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase) || host.Host == "127.0.0.1") &&
-                host.Port == port && context.Request.IsHttps;
+                host.Port == port && (mobileServer ? !context.Request.IsHttps : context.Request.IsHttps);
             var origin = context.Request.Headers.Origin.ToString();
-            var sameOrigin = string.IsNullOrEmpty(origin) || origin == $"https://{host.Value}";
+            var sameOrigin = string.IsNullOrEmpty(origin) || (!mobileServer && origin == $"https://{host.Value}");
             var crossSite = context.Request.Headers["Sec-Fetch-Site"] == "cross-site";
             if (!isLocal || !sameOrigin || crossSite)
             {
@@ -252,6 +274,7 @@ internal static class FunctionalLocalHost
             context.Response.Headers["X-Content-Type-Options"] = "nosniff";
             await next();
         });
+        if (mobileServer) return; // Explicitly API only. The invitation gateway serves the PWA.
         var types = new FileExtensionContentTypeProvider();
         types.Mappings[".js"] = "text/javascript";
         types.Mappings[".mjs"] = "text/javascript";

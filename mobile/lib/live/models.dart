@@ -11,8 +11,12 @@ class ApiSettings {
   bool get isAcademic => false;
   bool get isFunctionalLocal => false;
   bool get isPublicDemo => false;
-  bool get usesMidnightUi => isFunctionalLocal || isPublicDemo;
+  bool get isPublicFunctional => false;
+  bool get isPublicPwa => isPublicDemo || isPublicFunctional;
+  bool get usesMidnightUi => isFunctionalLocal || isPublicPwa;
   bool get isSandboxCatalog => isAcademic || isPublicDemo;
+  bool get allowsPaymentEstimateEmail =>
+      !isSandboxCatalog && !isPublicFunctional;
   String? get error {
     final uri = Uri.tryParse(baseUrl);
     if (!isLive) return null;

@@ -1,0 +1,131 @@
+name: SuvdDent Functional Mobile offline and Windows validation
+on:
+  pull_request:
+    branches: [feature/suvd-dent-midnight-v2-mobile]
+  push:
+    branches: [feature/suvd-dent-functional-mobile]
+permissions:
+  contents: read
+concurrency:
+  group: suvd-mobile-functional-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    name: Validate offline and build Functional Mobile ZIP
+    if: >-
+      github.repository == 'bilgee80977053-oss/SuvdDent' &&
+      (github.event_name == 'push' ||
+       (github.event.pull_request.head.repo.full_name == github.repository &&
+        github.event.pull_request.head.ref == 'feature/suvd-dent-functional-mobile'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify Mobile demo ancestry and select exact Functional commit
+        shell: bash
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          baseline=1c15033f4d12048aa2bba7695ba881aac2b06d55
+          [[ "$EXPECTED_HEAD" =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$baseline" "$EXPECTED_HEAD"
+          if [[ "$EVENT_NAME" == pull_request ]]; then
+            test "$(git rev-parse HEAD^2)" = "$EXPECTED_HEAD"
+            test "$(git rev-parse 'HEAD^{tree}')" = "$(git rev-parse "$EXPECTED_HEAD^{tree}")"
+          else
+            test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          fi
+          git switch --detach "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain)"
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: '10.0.402'
+      - name: Install exact Flutter SDK
+        shell: bash
+        run: |
+          sdk="$RUNNER_TEMP/functional-mobile-flutter"
+          git clone --depth=1 --branch 3.47.7 https://github.com/flutter/flutter.git "$sdk"
+          test "$(git -C "$sdk" rev-parse HEAD)" = abaf9c523780a608bd46686fd5e53740a07077f8
+          echo "$sdk/bin" >> "$GITHUB_PATH"
+      - name: Offline backend regression and runtime publish
+        shell: bash
+        run: |
+          if [[ -v NEXORA_PG_TEST_CONNECTION || -v PGPASSWORD || -v SUVD_MOBILE_GMAIL_USERNAME || -v SUVD_MOBILE_GMAIL_APP_PASSWORD ]]; then
+            echo 'Unexpected live database or mail opt-in in offline validation.' >&2
+            exit 1
+          fi
+          dotnet test backend/NexoraDental.sln -c Release --filter 'Category!=PostgreSqlIntegration&Category!=PostgreSqlConcurrency'
+          dotnet publish backend/DentalApi/DentalApi.csproj -c Release --no-self-contained -p:UseAppHost=false -o "$RUNNER_TEMP/functional-mobile-runtime"
+      - name: Flutter analysis, tests and functional mobile release
+        working-directory: mobile
+        env:
+          FLUTTER_SUPPRESS_ANALYTICS: 'true'
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter analyze --no-pub
+          flutter test --no-pub
+          flutter build web --release --no-pub --no-web-resources-cdn --no-wasm-dry-run --pwa-strategy=none --target lib/pwa_functional_main.dart --dart-define=SUVDDENT_PWA_ALLOW_LOOPBACK=true
+      - name: Create Functional Mobile package, never deploy
+        shell: bash
+        run: |
+          python3 scripts/mobile-functional/package.py --web mobile/build/web --runtime "$RUNNER_TEMP/functional-mobile-runtime" --output "$RUNNER_TEMP/functional-mobile-package"
+          (cd "$RUNNER_TEMP/functional-mobile-package" && sha256sum --check SHA256SUMS.txt)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: SuvdDent-Mobile-Functional
+          path: |
+            ${{ runner.temp }}/functional-mobile-package/SuvdDent_Mobile_Functional_FINAL.zip
+            ${{ runner.temp }}/functional-mobile-package/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
+
+  windows:
+    name: Smoke extracted Functional Mobile on native Windows (no mail)
+    needs: package
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: '10.0.402'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: SuvdDent-Mobile-Functional
+          path: ${{ runner.temp }}/downloaded-functional-mobile
+      - name: Verify archive checksum, start local-only with synthetic environment
+        shell: powershell
+        run: |
+          $src = Join-Path $env:RUNNER_TEMP 'downloaded-functional-mobile'
+          $name = 'SuvdDent_Mobile_Functional_FINAL.zip'
+          $zip = Join-Path $src $name
+          $lines = @(Get-Content -LiteralPath (Join-Path $src 'SHA256SUMS.txt') | Where-Object { $_ -match ('^[a-f0-9]{64}\s+\*?(?:\./)?' + [regex]::Escape($name) + '$') })
+          if ($lines.Count -ne 1) { throw 'Missing or ambiguous Functional Mobile ZIP SHA.' }
+          $expected = ($lines[0] -split '\s+')[0]
+          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ine $expected) { throw 'Functional Mobile package SHA mismatch.' }
+          $dst = Join-Path $env:RUNNER_TEMP 'Functional Mobile extraction with spaces'
+          Expand-Archive -LiteralPath $zip -DestinationPath $dst
+          .\scripts\mobile-functional\Test-Functional.Windows.ps1 -PackageRoot (Join-Path $dst 'SuvdDent_Mobile_Functional')
+      - name: Install pinned Cloudflare Quick Tunnel client
+        shell: powershell
+        run: |
+          $bin = Join-Path $env:RUNNER_TEMP 'functional-tunnel-bin'
+          New-Item -ItemType Directory -Path $bin | Out-Null
+          $file = Join-Path $bin 'cloudflared.exe'
+          Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/cloudflare/cloudflared/releases/download/2026.11.2/cloudflared-windows-amd64.exe' -OutFile $file
+          if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ine '555b46c85582461d189cac30d14ad05480d612613801be9f110b8ce08c5b2113') { throw 'Cloudflare executable SHA mismatch.' }
+          $bin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - name: Verify live temporary HTTPS and QR (read only, no Gmail)
+        shell: powershell
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'Functional Mobile extraction with spaces/SuvdDent_Mobile_Functional'
+          .\scripts\mobile-functional\Test-FunctionalTunnel.Windows.ps1 -PackageRoot $root

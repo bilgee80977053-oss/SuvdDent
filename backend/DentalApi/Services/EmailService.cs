@@ -47,6 +47,8 @@ public class EmailService(IConfiguration config)
         cancellationToken.ThrowIfCancellationRequested();
         if (!IsAvailable)
             throw new InvalidOperationException("SMTP delivery is unavailable or not configured.");
+        if (!MobileFunctionalMail.PermitsRecipient(config[MobileFunctionalMail.AllowListKey], toEmail))
+            throw new InvalidOperationException("The configured mail recipient is not permitted.");
 
         var message = new MimeMessage();
 

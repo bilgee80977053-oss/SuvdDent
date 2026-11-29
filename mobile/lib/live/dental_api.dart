@@ -83,7 +83,7 @@ class DentalApi {
       final request = http.Request(method, uri)
         ..headers['Accept'] = 'application/json';
       if (settings.isFunctionalLocal ||
-          settings.isPublicDemo ||
+          settings.isPublicPwa ||
           privateResponse ||
           registrationResponse) {
         request.followRedirects = false;
@@ -524,9 +524,9 @@ class DentalApi {
           throw const ApiFailure('Цуцлалтын хариу тодорхойгүй байна.');
         }
         return result;
-      // The PWA gateway requires explicit same-origin JSON on mutations.
-      // Windows and academic callers retain the empty-body contract.
-      }, body: settings.isPublicDemo ? const <String, dynamic>{} : null);
+        // The PWA gateway requires explicit same-origin JSON on mutations.
+        // Windows and academic callers retain the empty-body contract.
+      }, body: settings.isPublicPwa ? const <String, dynamic>{} : null);
 
   Future<AppointmentPage> appointments(int page, {int pageSize = 20}) =>
       _request(

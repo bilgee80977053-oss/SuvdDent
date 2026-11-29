@@ -1142,7 +1142,7 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
           api: flow.api,
           sessionFlow: flow,
           appointment: appointment,
-          allowEstimateEmail: !flow.api.settings.isSandboxCatalog,
+          allowEstimateEmail: flow.api.settings.allowsPaymentEstimateEmail,
         ),
       ),
     );
@@ -1806,7 +1806,9 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
         ),
         if (widget.settings.isPublicDemo)
           const Text('Үзүүлэнгийн захиалга. Бодит имэйл, SMS илгээхгүй.'),
-        if (widget.settings.isFunctionalLocal && !flow.uncertainBooking) ...[
+        if ((widget.settings.isFunctionalLocal ||
+                widget.settings.isPublicFunctional) &&
+            !flow.uncertainBooking) ...[
           const SizedBox(height: 12),
           const Text(
             'Захиалгын баталгааг имэйлээр авах бол захиалахаасаа өмнө '

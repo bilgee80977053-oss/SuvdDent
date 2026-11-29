@@ -15,7 +15,7 @@ class NexoraDentalApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-    title: settings.isPublicDemo ? 'SuvdDent' : 'Suvd Dent | NEXORA',
+    title: settings.isPublicPwa ? 'SuvdDent' : 'Suvd Dent | NEXORA',
     debugShowCheckedModeBanner: false,
     theme: settings.usesMidnightUi ? MidnightTheme.data : AppTheme.light,
     home: !settings.isLive
@@ -27,10 +27,10 @@ class NexoraDentalApp extends StatelessWidget {
               : const PatientFlow()
         : settings.error != null
         ? LiveConfigurationError(settings.error!)
-        : !settings.isPublicDemo &&
+        : !settings.isPublicPwa &&
               Uri.base.queryParameters['staff-invite'] == '1'
         ? StaffInvitationAcceptScreen(settings: settings)
-        : !settings.isPublicDemo && _appMode == 'director'
+        : !settings.isPublicPwa && _appMode == 'director'
         ? DirectorCatalogScreen(settings: settings)
         : LivePatientFlow(
             settings: settings,
