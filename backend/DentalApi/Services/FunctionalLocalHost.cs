@@ -72,7 +72,7 @@ internal static class FunctionalLocalHost
         // It is deliberately read separately and not merged into any application provider.
         IConfigurationRoot secrets;
         try { secrets = new ConfigurationBuilder().AddUserSecrets<Program>(optional: true).Build(); }
-        catch (Exception error) when (error is IOException or FormatException or UnauthorizedAccessException)
+        catch (Exception error) when (error is IOException or InvalidDataException or FormatException or UnauthorizedAccessException)
         {
             throw new FunctionalLocalFailure("[GMAIL_CONFIG] The existing DentalApi User Secrets could not be read.");
         }

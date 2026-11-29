@@ -26,7 +26,7 @@ try
         ? WindowsIdentity.GetCurrent().User?.Value ?? throw new LaunchError("Windows хэрэглэгчийг тодорхойлж чадсангүй.")
         : Environment.UserName; // Isolated packaging validation on Linux.
     var suffix = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity)));
-    var lockName = (OperatingSystem.IsWindows() ? @"Global\" : "") + "SuvdDent.Functional." + suffix;
+    var lockName = @"Global\SuvdDent.Functional." + suffix;
     lockHandle = new Mutex(false, lockName);
     try { ownsLock = lockHandle.WaitOne(0); }
     catch (AbandonedMutexException) { ownsLock = true; }
