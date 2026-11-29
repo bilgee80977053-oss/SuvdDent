@@ -8,6 +8,9 @@ internal sealed class MobileDemoRegistrationAdmission : IRegistrationAdmissionPo
 {
     internal const string Code = "628374";
 
+    public string RejectionMessage =>
+        "Туршилтад @example.invalid хаяг ашиглана уу. Утас хоосон эсвэл 0000-ээр эхэлсэн 8 цифр байна.";
+
     public bool Permits(string? phone, string? email, string? verificationMethod, int clinicId) =>
         clinicId == 1 &&
         string.Equals(verificationMethod?.Trim(), "email", StringComparison.OrdinalIgnoreCase) &&
