@@ -16,6 +16,7 @@ import 'live_presentation.dart';
 import 'notification_settings_screen.dart';
 import 'clinical_service_details.dart';
 import 'appointment_detail_screen.dart';
+import 'appointment_notices_screen.dart';
 import 'appointment_success_actions.dart';
 import 'dental_knowledge.dart';
 import 'payment_estimate_screen.dart';
@@ -888,6 +889,19 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
         resendSeconds = 0;
       });
     }
+  }
+
+  void openAppointmentNotices() {
+    if (flow.busy ||
+        flow.session?.role != 'Patient' ||
+        !widget.settings.isFunctionalLocal) {
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => AppointmentNoticesScreen(flow: flow),
+      ),
+    );
   }
 
   void openNotificationSettings() {
@@ -2065,8 +2079,14 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
               actions: [
                 if (flow.session != null)
                   IconButton(
-                    tooltip: 'Мэдэгдлийн тохиргоо',
-                    onPressed: flow.busy ? null : openNotificationSettings,
+                    tooltip: widget.settings.isFunctionalLocal
+                        ? 'Мэдэгдэл'
+                        : 'Мэдэгдлийн тохиргоо',
+                    onPressed: flow.busy
+                        ? null
+                        : widget.settings.isFunctionalLocal
+                        ? openAppointmentNotices
+                        : openNotificationSettings,
                     icon: const Icon(Icons.notifications_outlined),
                   ),
                 if (flow.session != null)

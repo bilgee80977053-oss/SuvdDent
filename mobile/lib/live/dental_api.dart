@@ -82,7 +82,9 @@ class DentalApi {
           .replace(path: path, queryParameters: query);
       final request = http.Request(method, uri)
         ..headers['Accept'] = 'application/json';
-      if (settings.isFunctionalLocal || privateResponse || registrationResponse) {
+      if (settings.isFunctionalLocal ||
+          privateResponse ||
+          registrationResponse) {
         request.followRedirects = false;
         request.headers['Cache-Control'] = 'no-store';
       }
@@ -289,6 +291,20 @@ class DentalApi {
     auth: false,
     body: {'email': email, 'code': code, 'clinicId': settings.clinicId},
   );
+
+  Future<List<AppointmentNotice>> appointmentNotices() =>
+      _request('GET', '/api/appointment-notifications/me', (value) {
+        final rows = object(value)['items'] as List<dynamic>;
+        if (rows.length > 30) throw const FormatException();
+        final notices = rows
+            .map((row) => AppointmentNotice.fromJson(object(row)))
+            .toList(growable: false);
+        if (notices.map((notice) => notice.appointmentId).toSet().length !=
+            notices.length) {
+          throw const FormatException();
+        }
+        return List.unmodifiable(notices);
+      }, privateResponse: true);
 
   Future<NotificationPreferences> notificationPreferences() => _request(
     'GET',

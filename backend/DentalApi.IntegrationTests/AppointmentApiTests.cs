@@ -124,6 +124,109 @@ public sealed class AppointmentApiTests
         Assert.NotNull(result.Headers.Location);
         return (await result.Content.ReadFromJsonAsync<AppointmentResponse>())!;
     }
+    private const string NoticesUrl = "/api/appointment-notifications/me";
+
+    private static Appointment NoticeFixture(int clinic, int patient, int doctor, int service,
+        DateTimeOffset start, Guid request, AppointmentStatus status = AppointmentStatus.Confirmed) => new()
+    {
+        ClinicId = clinic, PatientId = patient, DoctorProfileId = doctor, ServiceId = service,
+        StartUtc = start, EndUtc = start.AddMinutes(30),
+        OccupiedStartUtc = start, OccupiedEndUtc = start.AddMinutes(30),
+        DurationMinutesSnapshot = 30, ClinicTimeZoneIdSnapshot = "Asia/Ulaanbaatar",
+        RequestId = request, Status = status, CreatedAtUtc = start.AddDays(-1)
+    };
+
+    [Fact]
+    public async Task Appointment_notices_are_private_owner_scoped_and_no_store()
+    {
+        using var app = await App();
+        using var anonymous = app.Client();
+        await AssertStatus(await anonymous.GetAsync(NoticesUrl), HttpStatusCode.Unauthorized);
+        using var doctor = await app.AsAsync(13);
+        await AssertStatus(await doctor.GetAsync(NoticesUrl), HttpStatusCode.Forbidden);
+        using var owner = await app.AsAsync(11);
+        using var otherPatient = await app.AsAsync(27);
+        using var otherClinic = await app.AsAsync(12, 202);
+
+        Assert.Empty((await otherPatient.GetFromJsonAsync<AppointmentStatusNotices>(NoticesUrl))!.Items);
+        var key = Guid.NewGuid();
+        var booking = await Book(owner, Request(request:key));
+        var neighboringBooking = await Book(otherPatient, Request("2026-11-02T10:00:00+08:00"));
+        var foreign = NoticeFixture(202, 42, 32, 61, booking.StartUtc, key);
+        await Mutate(app, async db =>
+        {
+            db.DoctorServices.Add(new DoctorService
+            {
+                ClinicId = 202, DoctorProfileId = 32, ServiceId = 61, DurationMinutes = 30, IsActive = true
+            });
+            await db.SaveChangesAsync();
+            db.Appointments.Add(foreign);
+            await db.SaveChangesAsync();
+        });
+
+        using var response = await owner.GetAsync(NoticesUrl + "?clinicId=202&userId=12&patientId=42");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.Headers.CacheControl!.NoStore);
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(new[] { "items" }, json.EnumerateObject().Select(x => x.Name));
+        var item = Assert.Single(json.GetProperty("items").EnumerateArray());
+        Assert.Equal(new[] { "appointmentId", "appointmentStartUtc", "clinicTimeZoneId", "kind" },
+            item.EnumerateObject().Select(x => x.Name).Order());
+        Assert.Equal(booking.Id, item.GetProperty("appointmentId").GetInt32());
+        Assert.Equal("Confirmed", item.GetProperty("kind").GetString());
+        Assert.Equal(booking.StartUtc, item.GetProperty("appointmentStartUtc").GetDateTimeOffset());
+        Assert.Equal(TimeSpan.Zero, item.GetProperty("appointmentStartUtc").GetDateTimeOffset().Offset);
+        Assert.Equal("Asia/Ulaanbaatar", item.GetProperty("clinicTimeZoneId").GetString());
+        Assert.Equal(neighboringBooking.Id, Assert.Single(
+            (await otherPatient.GetFromJsonAsync<AppointmentStatusNotices>(NoticesUrl))!.Items).AppointmentId);
+        Assert.Equal(foreign.Id, Assert.Single(
+            (await otherClinic.GetFromJsonAsync<AppointmentStatusNotices>(NoticesUrl))!.Items).AppointmentId);
+        await Mutate(app, async db =>
+        {
+            (await db.Patients.FindAsync(41))!.IsActive = false;
+            await db.SaveChangesAsync();
+        });
+        Assert.Empty((await owner.GetFromJsonAsync<AppointmentStatusNotices>(NoticesUrl))!.Items);
+    }
+
+    [Fact]
+    public async Task Appointment_notices_show_only_the_current_move_or_cancellation_not_delivery()
+    {
+        using var app = await App();
+        using var owner = await app.AsAsync(11);
+        var original = await Book(owner);
+        using var move = await owner.PostAsJsonAsync(MoveUrl(original.Id),
+            new RescheduleAppointmentRequest("2026-11-02T09:30:00+08:00", Guid.NewGuid()));
+        Assert.Equal(HttpStatusCode.OK, move.StatusCode);
+        var replacement = (await move.Content.ReadFromJsonAsync<AppointmentResponse>())!;
+        var notice = Assert.Single((await owner.GetFromJsonAsync<AppointmentStatusNotices>(NoticesUrl))!.Items);
+        Assert.Equal(replacement.Id, notice.AppointmentId);
+        Assert.Equal("Rescheduled", notice.Kind);
+        Assert.Equal(replacement.StartUtc, notice.AppointmentStartUtc);
+        await AssertStatus(await owner.PostAsync($"{Url}/{replacement.Id}/cancel", null), HttpStatusCode.OK);
+        var cancelled = Assert.Single((await owner.GetFromJsonAsync<AppointmentStatusNotices>(NoticesUrl))!.Items);
+        Assert.Equal(replacement.Id, cancelled.AppointmentId);
+        Assert.Equal("Cancelled", cancelled.Kind);
+        Assert.Equal(replacement.StartUtc, cancelled.AppointmentStartUtc);
+        Assert.Empty(app.Mail.Sent);
+        Assert.Empty(app.Sms.Sent);
+    }
+
+    [Fact]
+    public async Task Appointment_notices_are_capped_at_thirty_in_deterministic_latest_date_order()
+    {
+        using var app = await App();
+        using var owner = await app.AsAsync(11);
+        var start = new DateTimeOffset(2026, 11, 2, 1, 15, 0, TimeSpan.Zero);
+        var records = Enumerable.Range(0, 35).Select(i => NoticeFixture(101, 41, 31, 51,
+            start.AddDays(i % 2), Guid.NewGuid(), AppointmentStatus.Cancelled)).ToArray();
+        await Mutate(app, async db => { db.Appointments.AddRange(records); await db.SaveChangesAsync(); });
+        var reply = await owner.GetFromJsonAsync<AppointmentStatusNotices>(NoticesUrl);
+        Assert.Equal(records.OrderByDescending(a => a.StartUtc).ThenByDescending(a => a.Id).Take(30).Select(a => a.Id),
+            reply!.Items.Select(item => item.AppointmentId));
+        Assert.All(reply.Items, item => Assert.Equal("Cancelled", item.Kind));
+    }
+
     private static async Task<int> Count(Factory app)
     {
         using var scope = app.Services.CreateScope();

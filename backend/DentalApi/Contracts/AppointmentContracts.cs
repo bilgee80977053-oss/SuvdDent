@@ -32,3 +32,8 @@ public record BookingDoctorResponse(int Id, string FullName, string Specialty,
     int PracticeStartYear, string? Biography, string? PhotoPath);
 public record BookingServiceResponse(int Id, string Name, string Description, string? ImagePath,
     long MinPrice, long? MaxPrice, string? AftercareText = null);
+
+// Current appointment status only; the appointment's scheduled time is not a notification timestamp.
+public sealed record AppointmentStatusNotice(int AppointmentId, string Kind,
+    DateTimeOffset AppointmentStartUtc, string ClinicTimeZoneId);
+public sealed record AppointmentStatusNotices(AppointmentStatusNotice[] Items);

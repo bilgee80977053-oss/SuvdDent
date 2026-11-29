@@ -366,6 +366,33 @@ public sealed class AppointmentService(AppDbContext db, ClinicSchedulingPolicy p
         }
     }
 
+    public async Task<AppointmentStatusNotices> ReadStatusNotices(int clinic, int user, CancellationToken ct)
+    {
+        // One consistent, tenant-bound projection. No email/SMS outbox, delivery address,
+        // message body, or invented event timestamp participates in this feed.
+        var patients = Patients(clinic, user).Select(p => p.Id);
+        var owned = db.Appointments.AsNoTracking().Where(a =>
+            a.ClinicId == clinic && patients.Contains(a.PatientId));
+        var moves = db.AppointmentReschedules.AsNoTracking().Where(move => move.ClinicId == clinic);
+        var current = await owned
+            .Where(a => !moves.Any(move => move.SourceId == a.Id &&
+                owned.Any(replacement => replacement.Id == move.ReplacementId && replacement.PatientId == a.PatientId)))
+            .OrderByDescending(a => a.StartUtc).ThenByDescending(a => a.Id)
+            .Take(30)
+            .Select(a => new
+            {
+                a.Id, a.Status, a.StartUtc, a.ClinicTimeZoneIdSnapshot,
+                IsReplacement = moves.Any(move => move.ReplacementId == a.Id &&
+                    owned.Any(source => source.Id == move.SourceId && source.PatientId == a.PatientId))
+            })
+            .ToArrayAsync(ct);
+
+        return new AppointmentStatusNotices(current.Select(a => new AppointmentStatusNotice(
+            a.Id, a.Status == AppointmentStatus.Cancelled ? "Cancelled" :
+                a.IsReplacement ? "Rescheduled" : "Confirmed",
+            a.StartUtc.ToUniversalTime(), a.ClinicTimeZoneIdSnapshot)).ToArray());
+    }
+
     public async Task<AppointmentResult> Read(int clinic, int user, int? id, int page = 1, int pageSize = 20)
     {
         if (id <= 0 || page < 1 || page > 100000 || pageSize is < 1 or > 100) return Error(400, "Дугаар эсвэл хуудасны хэмжээ буруу байна.");
