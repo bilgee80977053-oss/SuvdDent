@@ -5,7 +5,7 @@ namespace DentalApi.Services;
 
 public class VerificationService
 {
-    public string GenerateCode()
+    public virtual string GenerateCode()
     {
         int number = RandomNumberGenerator.GetInt32(0, 1000000);
         return number.ToString("D6");

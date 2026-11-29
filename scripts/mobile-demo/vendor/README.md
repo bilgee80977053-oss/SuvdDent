@@ -1,0 +1,1 @@
+Only the QRCode encoder folder from qrcode-terminal 0.12.0 is used. Source headers credit the QRCode for JavaScript encoder (Kazuhiko Arase, 2009, MIT); see the accompanying package license with retained MIT notice. These CommonJS source files were copied from the locally installed npm dependency, without installing or downloading dependencies at launcher runtime.

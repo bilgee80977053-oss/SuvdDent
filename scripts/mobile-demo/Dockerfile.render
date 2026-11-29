@@ -1,0 +1,29 @@
+# Optional, separate synthetic demo container; no source/data mounts.
+FROM ubuntu:24.04 AS flutter
+ARG SUVDDENT_PWA_ORIGIN
+ENV CI=true FLUTTER_SUPPRESS_ANALYTICS=true PATH="/opt/flutter/bin:$PATH"
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git unzip xz-utils zip libglu1-mesa && rm -rf /var/lib/apt/lists/*
+RUN git clone --depth=1 --branch 3.47.7 https://github.com/flutter/flutter.git /opt/flutter && test "$(git -C /opt/flutter rev-parse HEAD)" = abaf9c523780a608bd46686fd5e53740a07077f8
+WORKDIR /src/mobile
+COPY mobile/ ./
+RUN printf '%s' "$SUVDDENT_PWA_ORIGIN" | grep -Eq '^https://[a-z0-9][a-z0-9-]{0,61}[a-z0-9]\.onrender\.com$' && \
+    flutter pub get --enforce-lockfile && flutter build web --release --no-pub --no-web-resources-cdn --no-wasm-dry-run --pwa-strategy=none --target lib/pwa_main.dart --dart-define="SUVDDENT_PWA_ORIGIN=$SUVDDENT_PWA_ORIGIN" && \
+    cp -a pwa_web/. build/web/ && rm -f build/web/flutter_service_worker.js && printf '%s\n' "$SUVDDENT_PWA_ORIGIN" > /approved-origin.txt
+
+FROM mcr.microsoft.com/dotnet/sdk:10.0.402 AS dotnet
+WORKDIR /src
+COPY backend/ backend/
+RUN dotnet publish backend/DentalApi.SchoolFixture/DentalApi.SchoolFixture.csproj -c Release --no-self-contained -p:UseAppHost=false -o /runtime && \
+    find /runtime -name '*.pdb' -delete && find /runtime -name 'appsettings*.json' -delete
+
+FROM node:24-bookworm-slim AS node
+FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble
+WORKDIR /app
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+COPY --from=dotnet /runtime runtime/
+COPY --from=flutter /src/mobile/build/web web/
+COPY --from=flutter /approved-origin.txt approved-origin.txt
+COPY scripts/mobile-demo/gateway.mjs scripts/mobile-demo/host-render.mjs scripts/mobile-demo/
+USER app
+EXPOSE 10000
+ENTRYPOINT ["/usr/local/bin/node","/app/scripts/mobile-demo/host-render.mjs"]

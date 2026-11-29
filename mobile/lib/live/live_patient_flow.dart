@@ -140,7 +140,7 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
       // login() intentionally resets the old session before re-entering auth.
       _sections.add(_PatientSection.booking);
     } else if (widget.landOnHomeAfterLogin &&
-        widget.settings.isFunctionalLocal &&
+        widget.settings.usesMidnightUi &&
         flow.step == 2 &&
         flow.identity != null &&
         !landedAfterLogin) {
@@ -178,7 +178,7 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
   }
 
   bool get usesMidnightAuth =>
-      widget.settings.isFunctionalLocal && flow.session == null;
+      widget.settings.usesMidnightUi && flow.session == null;
 
   Widget field(
     TextEditingController controller,
@@ -201,7 +201,7 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
       enableSuggestions: !secret,
       keyboardType: keyboard,
       textCapitalization: capitalization,
-      autofillHints: autofillHints,
+      autofillHints: widget.settings.isPublicDemo ? null : autofillHints,
       focusNode: autofillHints != null ? _authFocus(controller) : null,
       textInputAction: next != null
           ? TextInputAction.next
@@ -346,6 +346,14 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
     }
   }
 
+  String? _validateDemoEmail(String value) =>
+      RegExp(
+        r'^[^\s@]+@example\.invalid$',
+        caseSensitive: false,
+      ).hasMatch(value.trim())
+      ? null
+      : 'Зөвхөн @example.invalid төгсгөлтэй жишээ хаяг ашиглана уу.';
+
   Widget auth() => Card(
     child: AutofillGroup(
       onDisposeAction: AutofillContextAction.cancel,
@@ -380,21 +388,28 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
               if (registering) ...[
                 field(
                   name,
-                  'Овог нэр',
+                  widget.settings.isPublicDemo ? 'Жишээ нэр' : 'Овог нэр',
                   capitalization: TextCapitalization.words,
                   autofillHints: const [AutofillHints.name],
                   next: phone,
                 ),
                 field(
                   phone,
-                  'Утасны дугаар',
+                  widget.settings.isPublicDemo
+                      ? 'Жишээ утас (заавал биш)'
+                      : 'Утасны дугаар',
+                  optional: widget.settings.isPublicDemo,
                   keyboard: TextInputType.phone,
                   autofillHints: const [AutofillHints.telephoneNumberNational],
                   next: email,
-                  validate: (v) =>
-                      RegExp(r'^(?:976)?[0-9]{8}$').hasMatch(v.trim())
-                      ? null
-                      : 'Монголын 8 оронтой гар утасны дугаар оруулна уу.',
+                  validate: (v) => widget.settings.isPublicDemo
+                      ? (v.trim().isEmpty ||
+                                RegExp(r'^0000[0-9]{4}$').hasMatch(v.trim())
+                            ? null
+                            : 'Хоосон үлдээх эсвэл 00001234 шиг жишээ дугаар оруулна уу.')
+                      : (RegExp(r'^(?:976)?[0-9]{8}$').hasMatch(v.trim())
+                            ? null
+                            : 'Монголын 8 оронтой гар утасны дугаар оруулна уу.'),
                 ),
                 field(
                   email,
@@ -402,15 +417,22 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
                   keyboard: TextInputType.emailAddress,
                   autofillHints: const [AutofillHints.email],
                   next: password,
-                  validate: (v) =>
-                      RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(v.trim())
-                      ? null
-                      : 'Имэйл хаягаа шалгана уу.',
+                  validate: (v) => widget.settings.isPublicDemo
+                      ? _validateDemoEmail(v)
+                      : (RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$')
+                                .hasMatch(v.trim())
+                            ? null
+                            : 'Имэйл хаягаа шалгана уу.'),
                 ),
               ] else
                 field(
                   identifier,
-                  'Имэйл эсвэл утас',
+                  widget.settings.isPublicDemo
+                      ? 'Жишээ имэйл'
+                      : 'Имэйл эсвэл утас',
+                  validate: widget.settings.isPublicDemo
+                      ? _validateDemoEmail
+                      : null,
                   keyboard: TextInputType.emailAddress,
                   autofillHints: const [AutofillHints.username],
                   next: password,
@@ -447,7 +469,7 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
               ),
               if (flow.registration != null && emailCodeAccepted)
                 button('Ирсэн кодыг оруулах', returnToOtp, secondary: true),
-              if (!registering)
+              if (!registering && !widget.settings.isPublicDemo)
                 button(
                   recoveringEmail
                       ? 'Имэйл баталгаажуулалтыг хаах'
@@ -562,7 +584,9 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
         name.text.trim(),
         email.text.trim(),
         password.text,
-        phone.text.trim(),
+        widget.settings.isPublicDemo && phone.text.trim().isEmpty
+            ? null
+            : phone.text.trim(),
         RegistrationMethod.email,
       );
     } else {
@@ -636,7 +660,9 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
         ),
         const SizedBox(height: 12),
         Text(
-          widget.settings.isAcademic
+          widget.settings.isPublicDemo
+              ? 'Бодит имэйл болон SMS илгээхгүй. Код авахад жишээ код дэлгэц дээр гарна.'
+              : widget.settings.isAcademic
               ? 'Сургалтын горимд бодит имэйл илгээхгүй. Код серверийн цонхонд гарна.'
               : 'Бүртгэлээ идэвхжүүлэх 6 оронтой кодыг энэ имэйл хаягаар хүснэ үү.',
         ),
@@ -714,7 +740,9 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
               ),
             const SizedBox(height: 12),
             Text(
-              widget.settings.isAcademic
+              widget.settings.isPublicDemo
+                  ? 'Үзүүлэнгийн код: 628374. Бодит имэйл, SMS илгээгээгүй.'
+                  : widget.settings.isAcademic
                   ? 'Серверийн цонхонд гарсан сургалтын кодыг оруулна уу. Бодит имэйл илгээгээгүй.'
                   : 'Имэйлээр ирсэн 6 оронтой кодоо оруулна уу. Ирсэн захиа болон спам хавтсаа шалгаарай. Код 2 минут хүчинтэй.',
             ),
@@ -836,7 +864,9 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
                   enabled: !flow.busy,
                   keyboardType: TextInputType.number,
                   textInputAction: TextInputAction.done,
-                  autofillHints: const [AutofillHints.oneTimeCode],
+                  autofillHints: widget.settings.isPublicDemo
+                      ? null
+                      : const [AutofillHints.oneTimeCode],
                   inputFormatters: [
                     FilteringTextInputFormatter.digitsOnly,
                     LengthLimitingTextInputFormatter(6),
@@ -894,7 +924,7 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
   void openAppointmentNotices() {
     if (flow.busy ||
         flow.session?.role != 'Patient' ||
-        !widget.settings.isFunctionalLocal) {
+        !widget.settings.usesMidnightUi) {
       return;
     }
     Navigator.of(context).push(
@@ -951,8 +981,21 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
               const Text(
                 'Таны өвчтөний бүртгэл олдсонгүй. Бүртгэлээ үүсгэнэ үү.',
               ),
-              field(name, 'Овог нэр'),
-              field(phone, 'Утас', keyboard: TextInputType.phone),
+              field(
+                name,
+                widget.settings.isPublicDemo ? 'Жишээ нэр' : 'Овог нэр',
+              ),
+              field(
+                phone,
+                widget.settings.isPublicDemo ? 'Жишээ утас' : 'Утас',
+                keyboard: TextInputType.phone,
+                validate: widget.settings.isPublicDemo
+                    ? (value) =>
+                          RegExp(r'^0000[0-9]{4}$').hasMatch(value.trim())
+                          ? null
+                          : '00001234 шиг жишээ дугаар оруулна уу.'
+                    : null,
+              ),
               button('Миний профайл үүсгэх', () async {
                 if (profileKey.currentState!.validate()) {
                   final session = flow.session;
@@ -976,11 +1019,11 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
     ],
   );
   Future<void> openEducationalInfo(String category) async {
-    if (widget.settings.isFunctionalLocal && flow.busy) return;
+    if (widget.settings.usesMidnightUi && flow.busy) return;
     final session = flow.session;
     BookingService? service;
     String? unavailable;
-    if (widget.settings.isFunctionalLocal && session != null && !flow.busy) {
+    if (widget.settings.usesMidnightUi && session != null && !flow.busy) {
       final originalSection = section;
       final api = flow.api;
       await flow.loadServices(advance: false);
@@ -1009,7 +1052,7 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
       context,
       category: category,
       service: selected,
-      isAcademic: widget.settings.isAcademic,
+      isAcademic: widget.settings.isSandboxCatalog,
       bookLabel: 'Эмчилгээний цаг захиалах',
       unavailableBookingMessage: flow.uncertainBooking
           ? 'Шинэ цаг захиалахын өмнө өмнөх хүсэлтийн үр дүнг шалгана уу.'
@@ -1065,12 +1108,12 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
   void openServiceInfo(BookingService s) {
     if (flow.busy || flow.uncertainBooking) return;
     final session = flow.session;
-    final midnight = widget.settings.isFunctionalLocal;
+    final midnight = widget.settings.usesMidnightUi;
     ClinicalServiceDetails.show(
       context,
       category: s.name,
       service: s,
-      isAcademic: widget.settings.isAcademic,
+      isAcademic: widget.settings.isSandboxCatalog,
       bookLabel: midnight
           ? 'Эмчилгээний цаг захиалах'
           : 'Энэ үйлчилгээгээр цаг захиалах',
@@ -1099,7 +1142,7 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
           api: flow.api,
           sessionFlow: flow,
           appointment: appointment,
-          allowEstimateEmail: !flow.api.settings.isAcademic,
+          allowEstimateEmail: !flow.api.settings.isSandboxCatalog,
         ),
       ),
     );
@@ -1112,23 +1155,26 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
         'Үйлчилгээ сонгон тайлбар, үнийн мэдээллийг харна уу.',
         style: TextStyle(color: MidnightColors.mutedOf(context), fontSize: 13),
       ),
-      if (widget.settings.isAcademic)
+      if (widget.settings.isSandboxCatalog)
         const Text(
           'Үзүүлэнгийн жишиг үнэ',
           style: TextStyle(color: AppColors.blue, fontWeight: FontWeight.w700),
         ),
       const SizedBox(height: 18),
       if (flow.services.isEmpty && !flow.busy && flow.error == null) ...[
-        const ClinicalInfoPanel(
+        ClinicalInfoPanel(
           title: 'Цаг захиалах үйлчилгээ одоогоор бүртгэгдээгүй',
           children: [
-            Text(
-              'Suvd Dent-ийн LIVE үйлчилгээний жагсаалт хоосон байна. '
-              'Эмнэлгийн захирал үйлчилгээний нэр, тайлбар болон '
-              'үнийн мэдээллээ баталгаажуулж бүртгэсний дараа '
-              'эндээс үйлчилгээ сонгож цаг захиална. '
-              'Бүртгэгдээгүй үйлчилгээг захиалах боломжгүй.',
-            ),
+            if (widget.settings.isPublicDemo)
+              const Text('Туршилтын үйлчилгээний жагсаалт хоосон байна.')
+            else
+              const Text(
+                'Suvd Dent-ийн LIVE үйлчилгээний жагсаалт хоосон байна. '
+                'Эмнэлгийн захирал үйлчилгээний нэр, тайлбар болон '
+                'үнийн мэдээллээ баталгаажуулж бүртгэсний дараа '
+                'эндээс үйлчилгээ сонгож цаг захиална. '
+                'Бүртгэгдээгүй үйлчилгээг захиалах боломжгүй.',
+              ),
           ],
         ),
         const SizedBox(height: 12),
@@ -1325,7 +1371,7 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       if (flow.appointment != null) ...[
-        if (widget.settings.isFunctionalLocal &&
+        if (widget.settings.usesMidnightUi &&
             flow.appointment!.status == 'Confirmed')
           AppointmentSuccessActions(
             onHome: flow.busy ? null : openHome,
@@ -1340,7 +1386,7 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
           ),
         details(flow.appointment!),
         button('Төлбөрийн дэлгэрэнгүй', () => openPayment(flow.appointment!)),
-        if (!widget.settings.isFunctionalLocal ||
+        if (!widget.settings.usesMidnightUi ||
             flow.appointment!.status != 'Confirmed') ...[
           button('Миний захиалгуудыг харах', openHistory),
           button('Нүүр хуудас руу буцах', openHome, secondary: true),
@@ -1437,7 +1483,7 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
         builder: (routeContext) => RescheduleAppointmentScreen(
           flow: flow,
           draft: draft,
-          onSuccessHome: !widget.settings.isFunctionalLocal
+          onSuccessHome: !widget.settings.usesMidnightUi
               ? null
               : () {
                   if (!mounted ||
@@ -1450,7 +1496,7 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
                   closeRoutesOnSuccess(routeContext);
                   openHome();
                 },
-          onSuccessAppointments: !widget.settings.isFunctionalLocal
+          onSuccessAppointments: !widget.settings.usesMidnightUi
               ? null
               : () {
                   if (!mounted ||
@@ -1498,7 +1544,7 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         details(value),
-        if (widget.settings.isFunctionalLocal)
+        if (widget.settings.usesMidnightUi)
           button(
             'Захиалгын дэлгэрэнгүй харах',
             () => openAppointmentDetail(value.id),
@@ -1596,8 +1642,10 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
   Widget home() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      const ClinicalPageIntro(
-        eyebrow: 'Дархан-Уул • Suvd Dent',
+      ClinicalPageIntro(
+        eyebrow: widget.settings.isPublicDemo
+            ? 'Дархан-Уул • SuvdDent'
+            : 'Дархан-Уул • Suvd Dent',
         title: 'Сайн байна уу!',
         description: 'Таны инээмсэглэл бидний урам зориг.',
       ),
@@ -1700,7 +1748,7 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
       ),
       const SizedBox(height: 24),
       Text(
-        widget.settings.isAcademic
+        widget.settings.isSandboxCatalog
             ? 'Үйлчилгээ, эмч, цагийн мэдээлэл нь сургалтын жишээ.'
             : 'Үйлчилгээ, эмч, цагийн мэдээллийг эмнэлгийн LIVE системээс авна.',
         style: const TextStyle(fontSize: 12, color: AppColors.muted),
@@ -1737,7 +1785,12 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
               ),
             ),
             const Divider(),
-            const ClinicalDetail('Эмнэлэг', 'Дархан-Уул • Suvd Dent'),
+            ClinicalDetail(
+              'Эмнэлэг',
+              widget.settings.isPublicDemo
+                  ? 'Дархан-Уул • SuvdDent'
+                  : 'Дархан-Уул • Suvd Dent',
+            ),
           ],
         ),
         const SizedBox(height: 20),
@@ -1751,6 +1804,8 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
             ),
           ),
         ),
+        if (widget.settings.isPublicDemo)
+          const Text('Үзүүлэнгийн захиалга. Бодит имэйл, SMS илгээхгүй.'),
         if (widget.settings.isFunctionalLocal && !flow.uncertainBooking) ...[
           const SizedBox(height: 12),
           const Text(
@@ -1892,7 +1947,7 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
         children: [
           ClinicalPageIntro(
             eyebrow: 'Өмнөх болон удахгүй болох захиалгууд',
-            title: widget.settings.isFunctionalLocal
+            title: widget.settings.usesMidnightUi
                 ? 'Миний цагууд'
                 : 'Миний захиалгууд',
             titleKey: const ValueKey('screen-title'),
@@ -1943,7 +1998,7 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
       7: 'АЛХАМ 04 / 04    •    Баталгаажуулалт',
     };
     final isBooking = !showProfile && flow.step >= 4;
-    final midnight = widget.settings.isFunctionalLocal;
+    final midnight = widget.settings.usesMidnightUi;
     final midnightStep = switch (flow.step) {
       5 => 'АЛХАМ 01 / 03 · ЭМЧ',
       6 => 'АЛХАМ 02 / 03 · ӨДӨР БА ЦАГ',
@@ -1960,6 +2015,7 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
       children: [
         if (usesMidnightAuth && (flow.step == 1 || flow.step == 2))
           MidnightAuthIntro(
+            isPublicDemo: widget.settings.isPublicDemo,
             stage: reviewingRegistrationEmail
                 ? MidnightAuthStage.emailReview
                 : flow.step == 2
@@ -2079,12 +2135,12 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
               actions: [
                 if (flow.session != null)
                   IconButton(
-                    tooltip: widget.settings.isFunctionalLocal
+                    tooltip: widget.settings.usesMidnightUi
                         ? 'Мэдэгдэл'
                         : 'Мэдэгдлийн тохиргоо',
                     onPressed: flow.busy
                         ? null
-                        : widget.settings.isFunctionalLocal
+                        : widget.settings.usesMidnightUi
                         ? openAppointmentNotices
                         : openNotificationSettings,
                     icon: const Icon(Icons.notifications_outlined),
@@ -2104,40 +2160,54 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
               ],
             ),
       body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 760),
-            child: showMidnightOnboarding
-                ? MidnightOnboarding(onStart: goToBooking, enabled: !flow.busy)
-                : ListView(
-                    controller: historyScroll,
-                    key: ValueKey((section, flow.step)),
-                    padding: EdgeInsets.fromLTRB(
-                      MediaQuery.sizeOf(context).width < 400 ? 16 : 24,
-                      24,
-                      MediaQuery.sizeOf(context).width < 400 ? 16 : 24,
-                      30,
-                    ),
-                    children: [
-                      if (widget.settings.isFunctionalLocal)
-                        TweenAnimationBuilder<double>(
-                          duration: clinicalMotion(context, MidnightMotion.tab),
-                          curve: MidnightMotion.curve,
-                          tween: Tween(
-                            begin: clinicalMotion(context) == Duration.zero
-                                ? 1
-                                : .94,
-                            end: 1,
-                          ),
-                          builder: (context, opacity, child) =>
-                              Opacity(opacity: opacity, child: child),
-                          child: pageContent(),
+        child: Column(
+          children: [
+            if (widget.settings.isPublicDemo) const _PublicDemoBanner(),
+            Expanded(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 760),
+                  child: showMidnightOnboarding
+                      ? MidnightOnboarding(
+                          onStart: goToBooking,
+                          enabled: !flow.busy,
                         )
-                      else
-                        pageContent(),
-                    ],
-                  ),
-          ),
+                      : ListView(
+                          controller: historyScroll,
+                          key: ValueKey((section, flow.step)),
+                          padding: EdgeInsets.fromLTRB(
+                            MediaQuery.sizeOf(context).width < 400 ? 16 : 24,
+                            24,
+                            MediaQuery.sizeOf(context).width < 400 ? 16 : 24,
+                            30,
+                          ),
+                          children: [
+                            if (widget.settings.usesMidnightUi)
+                              TweenAnimationBuilder<double>(
+                                duration: clinicalMotion(
+                                  context,
+                                  MidnightMotion.tab,
+                                ),
+                                curve: MidnightMotion.curve,
+                                tween: Tween(
+                                  begin:
+                                      clinicalMotion(context) == Duration.zero
+                                      ? 1
+                                      : .94,
+                                  end: 1,
+                                ),
+                                builder: (context, opacity, child) =>
+                                    Opacity(opacity: opacity, child: child),
+                                child: pageContent(),
+                              )
+                            else
+                              pageContent(),
+                          ],
+                        ),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
       bottomNavigationBar: showMidnightOnboarding
@@ -2165,4 +2235,28 @@ class LiveConfigurationError extends StatelessWidget {
       child: Padding(padding: const EdgeInsets.all(24), child: Text(message)),
     ),
   );
+}
+
+class _PublicDemoBanner extends StatelessWidget {
+  const _PublicDemoBanner();
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return ColoredBox(
+      color: colors.secondaryContainer,
+      child: SizedBox(
+        width: double.infinity,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          child: Text(
+            'Үзүүлэн • Зөвхөн жишээ өгөгдөл ашиглана. Бодит мэдээлэл бүү оруул.',
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.labelMedium
+                ?.copyWith(color: colors.onSecondaryContainer),
+          ),
+        ),
+      ),
+    );
+  }
 }

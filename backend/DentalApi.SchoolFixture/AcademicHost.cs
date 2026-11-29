@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using DentalApi.Data;
 using DentalApi.Models;
 using DentalApi.Services;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.Sqlite;
@@ -15,7 +16,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 namespace DentalApi.SchoolFixture;
 
 /// <summary>A separate classroom runner; never started by the deployed API.</summary>
-internal sealed class AcademicHost(AcademicPorts ports) : WebApplicationFactory<Program>
+internal sealed class AcademicHost(AcademicPorts ports, bool mobileDemo = false) : WebApplicationFactory<Program>
 {
     private readonly Uri _origin = new($"http://127.0.0.1:{ports.Api}");
     private readonly string _connectionString = new SqliteConnectionStringBuilder
@@ -27,13 +28,13 @@ internal sealed class AcademicHost(AcademicPorts ports) : WebApplicationFactory<
     private readonly string _clinicKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(48));
     private readonly string _platformKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(48));
 
-    internal static async Task<int> RunAsync(AcademicPorts ports)
+    internal static async Task<int> RunAsync(AcademicPorts ports, bool mobileDemo = false)
     {
         if (Environment.GetEnvironmentVariable("NEXORA_PG_TEST_CONNECTION") is not null ||
             Environment.GetEnvironmentVariable("PGPASSWORD") is not null)
             throw new InvalidOperationException("Remove PostgreSQL test and password variables before starting the classroom runner.");
 
-        await using var host = new AcademicHost(ports);
+        await using var host = new AcademicHost(ports, mobileDemo);
         // An exclusively owned anchor keeps data in memory until this process exits.
         await using var anchor = new SqliteConnection(host._connectionString);
         await anchor.OpenAsync();
@@ -44,15 +45,23 @@ internal sealed class AcademicHost(AcademicPorts ports) : WebApplicationFactory<
         if (client.BaseAddress != host._origin)
             throw new InvalidOperationException("Refusing unexpected academic host address.");
 
-        Console.WriteLine("SUVDDENT ACADEMIC READY");
-        Console.WriteLine($"API: {host._origin.GetLeftPart(UriPartial.Authority)} | Clinic ID: {clinicId}");
-        Console.WriteLine("Synthetic accounts (same password):");
-        Console.WriteLine("  school-patient@example.invalid");
-        Console.WriteLine("  school-director@example.invalid");
-        Console.WriteLine("  school-doctor@example.invalid");
-        Console.WriteLine($"This run's synthetic password: {password}");
-        Console.WriteLine("Use only invented names, @example.invalid addresses and 0000xxxx phone numbers. Email/SMS codes appear here only; nothing is sent.");
-        Console.WriteLine("Ctrl+C exits. No classroom records survive restart.");
+        if (mobileDemo)
+        {
+            if (clinicId != 1) throw new InvalidOperationException("Unexpected synthetic clinic reference.");
+            Console.WriteLine("SUVDDENT MOBILE DEMO READY");
+        }
+        else
+        {
+            Console.WriteLine("SUVDDENT ACADEMIC READY");
+            Console.WriteLine($"API: {host._origin.GetLeftPart(UriPartial.Authority)} | Clinic ID: {clinicId}");
+            Console.WriteLine("Synthetic accounts (same password):");
+            Console.WriteLine("  school-patient@example.invalid");
+            Console.WriteLine("  school-director@example.invalid");
+            Console.WriteLine("  school-doctor@example.invalid");
+            Console.WriteLine($"This run's synthetic password: {password}");
+            Console.WriteLine("Use only invented names, @example.invalid addresses and 0000xxxx phone numbers. Email/SMS codes appear here only; nothing is sent.");
+            Console.WriteLine("Ctrl+C exits. No classroom records survive restart.");
+        }
         var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         ConsoleCancelEventHandler stop = (_, e) => { e.Cancel = true; completion.TrySetResult(); };
         Console.CancelKeyPress += stop;
@@ -68,13 +77,11 @@ internal sealed class AcademicHost(AcademicPorts ports) : WebApplicationFactory<
         {
             // Do not inherit user secrets, database/SMTP credentials, TLS forwarding or listeners.
             configuration.Sources.Clear();
-            configuration.AddInMemoryCollection(new Dictionary<string, string?>
+            var values = new Dictionary<string, string?>
             {
                 ["Database:Provider"] = "Sqlite",
                 ["ConnectionStrings:Default"] = _connectionString,
                 ["AllowedHosts"] = "127.0.0.1;localhost",
-                ["Cors:AllowedOrigins:0"] = $"http://localhost:{ports.Web}",
-                ["Cors:AllowedOrigins:1"] = $"http://127.0.0.1:{ports.Web}",
                 ["Jwt:Key"] = _clinicKey,
                 ["Jwt:Issuer"] = "SuvdDentAcademicClinic",
                 ["Jwt:Audience"] = "SuvdDentAcademicPatient",
@@ -82,19 +89,39 @@ internal sealed class AcademicHost(AcademicPorts ports) : WebApplicationFactory<
                 ["PlatformJwt:Key"] = _platformKey,
                 ["PlatformJwt:Issuer"] = "SuvdDentAcademicPlatform",
                 ["PlatformJwt:Audience"] = "SuvdDentAcademicPlatformClient",
-                ["Logging:LogLevel:Default"] = "Warning",
+                ["Logging:LogLevel:Default"] = mobileDemo ? "None" : "Warning",
+                ["Notifications:WorkerEnabled"] = "false",
+                ["Notifications:Sms:Enabled"] = "false",
+                ["AppointmentEmail:Enabled"] = "false",
                 ["Features:ClinicalTreatment"] = "true",
                 ["Features:PerformedProcedureAcceptance"] = "true",
                 ["Features:AssignedEncounterAcceptance"] = "true",
                 ["Features:PatientHistoryAcceptance"] = "true"
-            });
+            };
+            if (!mobileDemo)
+            {
+                values["Cors:AllowedOrigins:0"] = $"http://localhost:{ports.Web}";
+                values["Cors:AllowedOrigins:1"] = $"http://127.0.0.1:{ports.Web}";
+            }
+            configuration.AddInMemoryCollection(values);
         });
         builder.ConfigureServices(services =>
         {
             services.RemoveAll<EmailService>();
-            services.AddScoped<EmailService, AcademicEmailSink>();
-            services.RemoveAll<IPhoneVerificationSmsSender>();
-            services.AddScoped<IPhoneVerificationSmsSender, AcademicSmsSink>();
+            if (mobileDemo)
+            {
+                services.AddScoped<EmailService, MobileDemoEmailSink>();
+                services.RemoveAll<VerificationService>();
+                services.AddScoped<VerificationService, MobileDemoCodeGenerator>();
+                services.AddSingleton<IRegistrationAdmissionPolicy, MobileDemoRegistrationAdmission>();
+                services.AddDataProtection().UseEphemeralDataProtectionProvider();
+            }
+            else
+            {
+                services.AddScoped<EmailService, AcademicEmailSink>();
+                services.RemoveAll<IPhoneVerificationSmsSender>();
+                services.AddScoped<IPhoneVerificationSmsSender, AcademicSmsSink>();
+            }
         });
     }
 
@@ -108,7 +135,7 @@ internal sealed class AcademicHost(AcademicPorts ports) : WebApplicationFactory<
         await db.Database.MigrateAsync();
         await SchoolData.SeedAsync(db, Guid.NewGuid(), password);
         var clinic = await db.Clinics.SingleAsync();
-        clinic.Name = "Дархан-Уул • Suvd Dent";
+        clinic.Name = mobileDemo ? "Дархан-Уул • SuvdDent" : "Дархан-Уул • Suvd Dent";
         var staff = await db.Users.Where(user => user.Role == Role.Doctor || user.Role == Role.Director).ToListAsync();
         foreach (var user in staff)
         {

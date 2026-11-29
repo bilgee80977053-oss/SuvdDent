@@ -44,7 +44,8 @@ class _NotificationSettingsScreenState
         originalSession != null && flow.session == originalSession;
     final preferences = validSession ? flow.notificationPreferences : null;
     final editable = validSession && preferences != null && !flow.busy;
-    final functional = flow.api.settings.isFunctionalLocal;
+    final functional = flow.api.settings.usesMidnightUi;
+    final demo = flow.api.settings.isPublicDemo;
     return Scaffold(
       appBar: AppBar(title: const Text('Мэдэгдлийн тохиргоо')),
       body: SafeArea(
@@ -63,7 +64,9 @@ class _NotificationSettingsScreenState
                         PatientPageHeading(
                           icon: Icons.notifications_active_outlined,
                           title: 'Мэдэгдэл авах сувгууд',
-                          description: functional
+                          description: demo
+                              ? 'Зөвшөөрлийг жишээгээр тохируулна. Бодит имэйл, SMS илгээхгүй.'
+                              : functional
                               ? 'Захиалга баталгаажих эсвэл цуцлагдахад имэйл мэдэгдэл авах эсэхээ сонгоно уу.'
                               : 'Энэ эмнэлгийн мэдэгдэл авах зөвшөөрлөө сонгоно уу.',
                         ),
@@ -102,7 +105,9 @@ class _NotificationSettingsScreenState
                         Padding(
                           padding: const EdgeInsets.symmetric(vertical: 16),
                           child: Text(
-                            functional
+                            demo
+                                ? 'Тохиргоогоо хадгалаад буцна уу.'
+                                : functional
                                 ? 'Зөвшөөрөл нь таны имэйл хаягийг баталгаажуулахгүй. '
                                       'Захиалга хийхээс өмнө хадгална уу. '
                                       'Мэдэгдэл илгээхэд баталгаажсан имэйл болон ажиллаж буй имэйл үйлчилгээ шаардлагатай.'
