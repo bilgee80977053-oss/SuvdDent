@@ -216,7 +216,10 @@ def validate_browser(name, executable, api_port, web_port, password):
                 if loc is None:
                     raise RuntimeError(f"{name} did not render the expected login inputs.")
                 hit(loc)
+                # Let Flutter attach the editable input after the focus event.
+                time.sleep(0.25)
                 protocol.command("Input.insertText", text=value)
+                time.sleep(0.20)
 
             submit = protocol.evaluate("(() => {" + WALK + """
               const candidates = find('flt-semantics[role="button"]').filter(n =>
@@ -232,7 +235,7 @@ def validate_browser(name, executable, api_port, web_port, password):
             while protocol.api_responses.get("/api/auth/login") != 200:
                 protocol.evaluate("true")
                 if time.monotonic() >= deadline:
-                    raise RuntimeError(f"{name} Flutter login did not reach the configured API port successfully.")
+                    raise RuntimeError(f"{name} Flutter login did not reach the configured API port successfully: HTTP status={protocol.api_responses.get('/api/auth/login')}.")
                 time.sleep(0.15)
             if not any(path.endswith(".js") and result == (200, "text/javascript")
                        for path, result in protocol.decoded.items()):

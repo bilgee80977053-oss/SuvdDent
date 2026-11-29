@@ -159,6 +159,7 @@ jobs:
       - name: Verify the extracted Windows launcher, Chrome and Edge
         shell: pwsh
         env:
+          PYTHONUTF8: "1"
           ACADEMIC_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           if (Test-Path Env:NEXORA_PG_TEST_CONNECTION) {
