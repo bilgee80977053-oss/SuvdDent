@@ -1,11 +1,13 @@
 @echo off
 setlocal
+chcp 65001 >nul
+set "PYTHONUTF8=1"
 cd /d "%~dp0"
 
 where py >nul 2>&1 && py -3 -c "import sys; sys.exit(sys.version_info < (3, 8))" >nul 2>&1 && goto run_py
 where python >nul 2>&1 && python -c "import sys; sys.exit(sys.version_info < (3, 8))" >nul 2>&1 && goto run_python
 
-echo Python 3.8+ is required. Install it, then reopen START_WINDOWS.cmd.
+echo Python 3.8 буюу түүнээс дээш хувилбар хэрэгтэй. Суулгаад START_WINDOWS.cmd-ийг дахин нээнэ үү.
 pause
 exit /b 1
 
