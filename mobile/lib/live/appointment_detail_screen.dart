@@ -202,7 +202,8 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
                                   api: _api,
                                   appointment: value,
                                   sessionFlow: widget.flow,
-                                  allowEstimateEmail: !_api.settings.isSandboxCatalog,
+                                  allowEstimateEmail:
+                                      _api.settings.allowsPaymentEstimateEmail,
                                 ),
                               ),
                             );

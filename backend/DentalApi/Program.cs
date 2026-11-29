@@ -133,6 +133,11 @@ builder.Services.AddScoped<IEncounterTreatmentService, EncounterTreatmentService
 builder.Services.AddScoped<NotificationPreferenceService>();
 builder.Services.AddDataProtection();
 builder.Services.AddScoped<RegistrationOtpService>();
+if (functional?.MobileServer == true)
+{
+    builder.Services.AddSingleton<IRegistrationAdmissionPolicy, MobileFunctionalRegistrationAdmission>();
+    builder.Services.AddScoped<IRegistrationConfirmationSink, EmailRegistrationConfirmationSink>();
+}
 builder.Services.AddScoped<PhoneVerificationService>();
 builder.Services.AddScoped<IPhoneVerificationSmsSender, PhoneVerificationSmsSender>();
 builder.Services.AddSingleton<PhoneVerificationRequestLimiter>();
@@ -341,12 +346,14 @@ if (!app.Environment.IsEnvironment("Testing"))
 if (ForwardedProxySettings.Enabled(app.Configuration))
     app.UseForwardedHeaders();
 
-if (!app.Environment.IsDevelopment())
-    app.UseHsts();
-
-app.UseHttpsRedirection();
+if (functional?.MobileServer != true)
+{
+    if (!app.Environment.IsDevelopment())
+        app.UseHsts();
+    app.UseHttpsRedirection();
+}
 if (functional is not null)
-    FunctionalLocalHost.ConfigureMiddleware(app, functional.Port);
+    FunctionalLocalHost.ConfigureMiddleware(app, functional.Port, functional.MobileServer);
 
 app.UseRouting();
 app.UseCors("ConfiguredOrigins");
@@ -359,7 +366,9 @@ app.MapControllers();
 app.MapHealthChecks("/health").AllowAnonymous();
 
 if (functional is not null)
-    app.Lifetime.ApplicationStarted.Register(() => Console.WriteLine($"SUVDDENT FUNCTIONAL READY {functional.Port}"));
+    app.Lifetime.ApplicationStarted.Register(() => Console.WriteLine(functional.MobileServer
+        ? $"SUVDDENT MOBILE FUNCTIONAL READY {functional.Port}"
+        : $"SUVDDENT FUNCTIONAL READY {functional.Port}"));
 app.Run();
 }
 
