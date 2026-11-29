@@ -1,0 +1,337 @@
+﻿[CmdletBinding()]
+param(
+    [switch] $LocalOnly,
+    [ValidateRange(1024, 65535)] [int] $GatewayPort = 7358,
+    [ValidateRange(1024, 65535)] [int] $BackendPort = 5019
+)
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+
+function Get-LocalCommand([string] $Name) {
+    $commands = @(Get-Command $Name -CommandType Application -ErrorAction SilentlyContinue)
+    if ($commands.Count -eq 0) { throw "Шаардлагатай програм олдсонгүй: $Name. Автоматаар суулгахгүй." }
+    return $commands[0].Source
+}
+
+function New-DemoSecret {
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try {
+        $bytes = New-Object byte[] 24
+        $rng.GetBytes($bytes)
+        return ([BitConverter]::ToString($bytes)).Replace('-', '').ToLowerInvariant()
+    } finally { $rng.Dispose() }
+}
+
+# Never pass the calling terminal's SMTP/JWT/connection strings, .NET User
+# Secrets directory, Node preload settings or cloudflared account settings.
+function Start-DemoProcess([string] $Executable, [string[]] $Arguments, [hashtable] $Settings = @{}, [string] $WorkingDirectory = $session) {
+    $info = New-Object System.Diagnostics.ProcessStartInfo
+    $info.FileName = $Executable
+    $quoted = foreach ($argument in $Arguments) {
+        if ($argument.IndexOfAny([char[]] @('"', [char] 0, [char] 10, [char] 13)) -ge 0 -or $argument.EndsWith('\')) {
+            throw 'Ажиллуулах файлын зам буруу байна.'
+        }
+        '"' + $argument + '"'
+    }
+    $info.Arguments = $quoted -join ' '
+    $info.WorkingDirectory = $WorkingDirectory
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    $info.RedirectStandardOutput = $true
+    $info.RedirectStandardError = $true
+    $info.EnvironmentVariables.Clear()
+    foreach ($name in @('SystemRoot', 'WINDIR', 'ComSpec')) {
+        $value = [Environment]::GetEnvironmentVariable($name)
+        if ($value) { $info.EnvironmentVariables[$name] = $value }
+    }
+    foreach ($name in @('HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP', 'DOTNET_CLI_HOME', 'XDG_CONFIG_HOME')) {
+        $info.EnvironmentVariables[$name] = $session
+    }
+    foreach ($name in $Settings.Keys) { $info.EnvironmentVariables[$name] = [string] $Settings[$name] }
+    $child = New-Object System.Diagnostics.Process
+    $child.StartInfo = $info
+    $children.Add($child)
+    if (-not $child.Start()) { throw 'Ажиллуулах дэд процесс эхэлсэнгүй.' }
+    try { $job.Add($child.Handle) } catch {
+        if ($child.HasExited -and $child.ExitCode -eq 0 -and $Arguments[0] -ceq $qrWriter) {
+            return [pscustomobject] @{ Process = $child; Streams = @() }
+        }
+        try { if (-not $child.HasExited) { $child.Kill() } } catch { }
+        throw 'Windows Job Object-д дэд процессыг хамгаалж чадсангүй; эхлүүлээгүй.'
+    }
+    return [pscustomobject] @{
+        Process = $child
+        Streams = @(
+            @{ Stream = $child.StandardOutput; Pending = $child.StandardOutput.ReadLineAsync() }
+            @{ Stream = $child.StandardError; Pending = $child.StandardError.ReadLineAsync() }
+        )
+    }
+}
+
+function Read-DemoOutput($Child) {
+    foreach ($stream in $Child.Streams) {
+        # Bound each poll so a noisy process cannot starve owned-process checks.
+        for ($i = 0; $i -lt 128 -and $null -ne $stream.Pending -and $stream.Pending.IsCompleted; $i++) {
+            $line = $stream.Pending.GetAwaiter().GetResult()
+            if ($null -eq $line) { $stream.Pending = $null; break }
+            $stream.Pending = $stream.Stream.ReadLineAsync()
+            $line
+        }
+    }
+}
+
+function Assert-ChildAlive($Child, [string] $Label) {
+    if ($Child.Process.HasExited) { throw "$Label зогслоо (код $($Child.Process.ExitCode))." }
+}
+
+function Assert-PortUnused([int] $Port) {
+    $probe = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, $Port)
+    try {
+        $probe.ExclusiveAddressUse = $true
+        $probe.Start()
+    } catch { throw "[PORT_IN_USE] 127.0.0.1:$Port порт ашиглагдаж байна эсвэл нээх боломжгүй. Өөр порт сонгоно уу. Өөр програмыг зогсоогоогүй." }
+    finally { $probe.Stop() }
+}
+
+function Test-DemoReady([string] $Url, [string] $ProofToken) {
+    $response = $null
+    $reader = $null
+    try {
+        $request = [Net.HttpWebRequest]::Create($Url + '/__mobile_demo/health')
+        $request.AllowAutoRedirect = $false
+        $request.Proxy = $null
+        $request.Timeout = 3500
+        $request.ReadWriteTimeout = 3500
+        $request.Headers['X-SuvdDent-Demo-Proof'] = $ProofToken
+        $response = $request.GetResponse()
+        if ([int] $response.StatusCode -ne 200 -or $response.Headers['X-SuvdDent-Demo-Proof'] -cne $ProofToken) { return $false }
+        $reader = New-Object IO.StreamReader ($response.GetResponseStream())
+        $buffer = New-Object char[] 512
+        $read = $reader.ReadBlock($buffer, 0, 512)
+        if ($read -le 0 -or $read -ge 512) { return $false }
+        $payload = (-join $buffer[0..($read - 1)]) | ConvertFrom-Json
+        return $payload.service -ceq 'suvddent-mobile-demo' -and ($payload.ready -is [bool]) -and $payload.ready
+    } catch {
+        if ($_.Exception -is [Net.WebException] -and $_.Exception.Response) { $_.Exception.Response.Dispose() }
+        return $false
+    } finally {
+        if ($reader) { $reader.Dispose() }
+        if ($response) { $response.Dispose() }
+    }
+}
+
+function Test-DemoLanding([string] $Url) {
+    $response = $null
+    $reader = $null
+    try {
+        $request = [Net.HttpWebRequest]::Create($Url + '/')
+        $request.AllowAutoRedirect = $false
+        $request.Proxy = $null
+        $request.Timeout = 3500
+        $request.ReadWriteTimeout = 3500
+        $response = $request.GetResponse()
+        if ([int] $response.StatusCode -ne 200 -or $response.ContentType -notlike 'text/html*') { return $false }
+        $reader = New-Object IO.StreamReader ($response.GetResponseStream())
+        $buffer = New-Object char[] 8192
+        $read = $reader.ReadBlock($buffer, 0, 8192)
+        if ($read -le 0 -or $read -ge 8192) { return $false }
+        $body = -join $buffer[0..($read - 1)]
+        return $body.Contains('action="/__mobile_demo/access"') -and $body.Contains('name="pin"')
+    } catch {
+        if ($_.Exception -is [Net.WebException] -and $_.Exception.Response) { $_.Exception.Response.Dispose() }
+        return $false
+    } finally {
+        if ($reader) { $reader.Dispose() }
+        if ($response) { $response.Dispose() }
+    }
+}
+
+$children = New-Object 'System.Collections.Generic.List[System.Diagnostics.Process]'
+$session = $null
+$mutex = $null
+$job = $null
+$hasLock = $false
+$exitCode = 0
+$tunnel = $null
+try {
+    if ($BackendPort -eq $GatewayPort) { throw 'BackendPort болон GatewayPort өөр байх ёстой.' }
+    if ($env:OS -ne 'Windows_NT') { throw 'Энэ ажиллуулагч зөвхөн Windows-д ажиллана.' }
+    $mutex = [System.Threading.Mutex]::new($false, 'Local\SuvdDent.MobileDemo.v1')
+    try { $hasLock = $mutex.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $hasLock = $true }
+    if (-not $hasLock) { throw '[ALREADY_RUNNING] SuvdDent Mobile Demo аль хэдийн ажиллаж байна.' }
+
+    $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
+    $runtime = Join-Path $root 'runtime'
+    $backendDll = Join-Path $runtime 'DentalApi.SchoolFixture.dll'
+    $manifest = Join-Path $runtime 'MvcTestingAppManifest.json'
+    if (-not (Test-Path -LiteralPath $manifest -PathType Leaf)) {
+        throw '[API_MANIFEST_MISSING] ZIP бүрэн задарсангүй. Шинэ хавтсанд бүхэлд нь задлаад дахин ажиллуулна уу.'
+    }
+    $web = Join-Path $root 'web'
+    $gatewayFile = Join-Path $PSScriptRoot 'gateway.mjs'
+    $qrWriter = Join-Path $PSScriptRoot 'write-qr.mjs'
+    foreach ($file in @($backendDll, (Join-Path $web 'index.html'), (Join-Path $web 'main.dart.js'), $gatewayFile, $qrWriter, (Join-Path $PSScriptRoot 'OwnedJob.cs'))) {
+        if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw 'Mobile Demo ZIP-ийг бүхэлд нь шинэ хавтсанд задлаад START_MOBILE.cmd ажиллуулна уу.' }
+    }
+    $dotnet = Get-LocalCommand 'dotnet.exe'
+    $node = Get-LocalCommand 'node.exe'
+    if (-not $LocalOnly) { $cloudflared = Get-LocalCommand 'cloudflared.exe' }
+
+    if (-not ('SuvdDent.MobileDemo.OwnedJob' -as [type])) {
+        Add-Type -Path (Join-Path $PSScriptRoot 'OwnedJob.cs')
+    }
+    $job = [SuvdDent.MobileDemo.OwnedJob]::new()
+    Assert-PortUnused $BackendPort
+    Assert-PortUnused $GatewayPort
+    $profileRoot = [Environment]::GetFolderPath('LocalApplicationData')
+    if (-not $profileRoot) { throw 'LocalAppData хавтас олдсонгүй.' }
+    $session = Join-Path $profileRoot ('SuvdDent\MobileDemo\sessions\' + (New-DemoSecret))
+    [void] [IO.Directory]::CreateDirectory($session)
+    # WebApplicationFactory reads MvcTestingAppManifest.json from the working directory.
+    # Keep HOME, TEMP and all other writable/profile paths isolated in $session.
+    $backend = Start-DemoProcess -Executable $dotnet -Arguments @($backendDll, 'serve-mobile-demo', '--api-port', "$BackendPort") -WorkingDirectory $runtime
+    $backendReady = $false
+    $backendDeadline = [DateTime]::UtcNow.AddSeconds(45)
+    do {
+        if ($backend.Process.HasExited) {
+            $code = $backend.Process.ExitCode
+            if ($code -eq 2) {
+                throw '[API_FIXTURE_STARTUP] Синтетик API эхлээгүй (код 2). Багцыг бүхэлд нь задласан болон зангилааны SQLite сан байгаа эсэхийг шалгана уу.'
+            }
+            throw "[API_RUNTIME_EXIT] Mobile Demo API эхлээгүй (код $code). .NET 10 ASP.NET Core Runtime суусан эсэхийг шалгана уу."
+        }
+        foreach ($line in (Read-DemoOutput $backend)) {
+            if ($line -ceq 'SUVDDENT MOBILE DEMO READY') { $backendReady = $true }
+        }
+        if (-not $backendReady) { Start-Sleep -Milliseconds 100 }
+    } until ($backendReady -or [DateTime]::UtcNow -ge $backendDeadline)
+    if (-not $backendReady) { throw 'Mobile Demo API бэлэн болсонгүй. .NET 10 ASP.NET Core Runtime эсвэл портоо шалгана уу.' }
+
+    $pin = New-DemoSecret
+    $proof = New-DemoSecret
+    $originFile = Join-Path $session 'active-origin.txt'
+    $gatewaySettings = @{
+        SUVDDENT_DEMO_WEB = $web
+        SUVDDENT_DEMO_BACKEND_PORT = $BackendPort
+        SUVDDENT_DEMO_GATEWAY_PORT = $GatewayPort
+        SUVDDENT_DEMO_PIN = $pin
+        SUVDDENT_DEMO_PROOF = $proof
+    }
+    if ($LocalOnly) { $gatewaySettings['SUVDDENT_DEMO_LOCAL_ONLY'] = '1' }
+    else { $gatewaySettings['SUVDDENT_DEMO_ORIGIN_FILE'] = $originFile }
+
+    # Reserve the port by listening with our deny-all gateway BEFORE connecting
+    # the tunnel, so an unrelated localhost web service is never the target.
+    $gateway = Start-DemoProcess $node @($gatewayFile) $gatewaySettings
+    $bound = $false
+    $deadline = [DateTime]::UtcNow.AddSeconds(25)
+    do {
+        Assert-ChildAlive $gateway 'Mobile Demo gateway'
+        Assert-ChildAlive $backend 'Mobile Demo API'
+        [void] (Read-DemoOutput $backend)
+        foreach ($line in (Read-DemoOutput $gateway)) {
+            if ($line -ceq 'SUVDDENT MOBILE GATEWAY BOUND') { $bound = $true }
+        }
+        if (-not $bound) { Start-Sleep -Milliseconds 125 }
+    } until ($bound -or [DateTime]::UtcNow -ge $deadline)
+    if (-not $bound) { throw 'Mobile Demo gateway өөрийн портыг нээж чадсангүй. Cloudflare эхлүүлээгүй.' }
+
+    $url = "http://127.0.0.1:$GatewayPort"
+    if (-not $LocalOnly) {
+        Write-Host 'Түр нийтийн HTTPS холбоос бэлтгэж байна. Зөвхөн сургалтын синтетик өгөгдөл ашиглана.'
+        # Quick Tunnel requires no account credentials or ~/.cloudflared/config.
+        # A dedicated explicit minimal config and isolated profile prevent reading existing accounts.
+        $config = Join-Path $session 'mobile-tunnel.yml'
+        [IO.File]::WriteAllText($config, '{}')
+        $tunnel = Start-DemoProcess $cloudflared @('tunnel', '--no-autoupdate', '--config', $config, '--url', $url)
+        $url = $null
+        $deadline = [DateTime]::UtcNow.AddSeconds(60)
+        $urlPattern = '^.*?\|\s+(https://[a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9])?\.trycloudflare\.com)\s+\|\s*$'
+        do {
+            Assert-ChildAlive $tunnel 'Cloudflare Quick Tunnel'
+            Assert-ChildAlive $gateway 'Mobile Demo gateway'
+            [void] (Read-DemoOutput $gateway)
+            Assert-ChildAlive $backend 'Mobile Demo API'
+            [void] (Read-DemoOutput $backend)
+            foreach ($line in (Read-DemoOutput $tunnel)) {
+                if ($line -cmatch $urlPattern) {
+                    if ($url -and $url -cne $Matches[1]) { throw 'Нэгээс олон түр URL ирсэн тул QR үүсгээгүй.' }
+                    $url = $Matches[1]
+                }
+            }
+            if (-not $url) { Start-Sleep -Milliseconds 125 }
+        } until ($url -or [DateTime]::UtcNow -ge $deadline)
+        if (-not $url) { throw 'Баталгаажуулах боломжтой Quick Tunnel HTTPS URL ирсэнгүй. QR үүсгээгүй.' }
+        $pendingOrigin = $originFile + '.pending'
+        [IO.File]::WriteAllText($pendingOrigin, $url, [Text.Encoding]::ASCII)
+        [IO.File]::Move($pendingOrigin, $originFile)
+    }
+
+    # Windows PowerShell 5.1 may otherwise choose older TLS on some hosts.
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    $verified = $false
+    $deadline = [DateTime]::UtcNow.AddSeconds(45)
+    do {
+        Assert-ChildAlive $gateway 'Mobile Demo gateway'
+        Assert-ChildAlive $backend 'Mobile Demo API'
+        [void] (Read-DemoOutput $gateway)
+        [void] (Read-DemoOutput $backend)
+        if ($tunnel) {
+            Assert-ChildAlive $tunnel 'Cloudflare Quick Tunnel'
+            [void] (Read-DemoOutput $tunnel)
+        }
+        $verified = (Test-DemoReady $url $proof) -and (Test-DemoLanding $url)
+        if (-not $verified) { Start-Sleep -Milliseconds 500 }
+    } until ($verified -or [DateTime]::UtcNow -ge $deadline)
+    if (-not $verified) { throw 'HTTPS/үйлчилгээ баталгаажаагүй. QR үүсгээгүй; түр процессуудыг хааж байна.' }
+
+    if ($tunnel) {
+        $renderer = Start-DemoProcess $node @($qrWriter, ($url + '/'), $session)
+        if (-not $renderer.Process.WaitForExit(10000) -or $renderer.Process.ExitCode -ne 0) {
+            throw 'QR файл үүссэнгүй; түр үйлчилгээг хааж байна.'
+        }
+        Assert-ChildAlive $gateway 'Mobile Demo gateway'
+        Assert-ChildAlive $tunnel 'Cloudflare Quick Tunnel'
+        Assert-ChildAlive $backend 'Mobile Demo API'
+        Write-Host "QR (PNG): $(Join-Path $session 'SuvdDent_Mobile_TEMPORARY_QR.png')"
+        Write-Host "QR (SVG): $(Join-Path $session 'SuvdDent_Mobile_TEMPORARY_QR.svg')"
+    } else { Write-Host 'Дотоод горим: Cloudflare ашиглаагүй, QR үүсгээгүй.' }
+    Write-Host "SuvdDent Mobile Demo: $url/"
+    Write-Host "Түр нэвтрэх код: $pin"
+    Write-Host 'Код QR-д ороогүй. Түр QR-ийг постерт бүү хэвлэ. Туршилт дуусахад Ctrl+C дарна уу. Холбоосын дээд хугацаа 4 цаг.'
+    $deadline = [DateTime]::UtcNow.AddHours(4)
+    while ([DateTime]::UtcNow -lt $deadline) {
+        Assert-ChildAlive $backend 'Mobile Demo API'
+        Assert-ChildAlive $gateway 'Mobile Demo gateway'
+        [void] (Read-DemoOutput $backend)
+        [void] (Read-DemoOutput $gateway)
+        if ($tunnel) {
+            Assert-ChildAlive $tunnel 'Cloudflare Quick Tunnel'
+            [void] (Read-DemoOutput $tunnel)
+        }
+        Start-Sleep -Milliseconds 400
+    }
+} catch {
+    Write-Host $_.Exception.Message -ForegroundColor Red
+    $exitCode = 1
+} finally {
+    # Only Process handles created by this launcher; never reuse external PIDs.
+    # Stop tunnel first (then gateway/backend) before deleting our own session.
+    if ($tunnel) {
+        try {
+            if (-not $tunnel.Process.HasExited) { $tunnel.Process.Kill(); [void] $tunnel.Process.WaitForExit(5000) }
+        } catch { }
+    }
+    foreach ($index in ($children.Count - 1)..0) {
+        if ($index -lt 0 -or $index -ge $children.Count) { continue }
+        $owned = $children[$index]
+        try {
+            if (-not $owned.HasExited) { $owned.Kill(); [void] $owned.WaitForExit(5000) }
+        } catch { } finally { $owned.Dispose() }
+    }
+    if ($job) { $job.Dispose() }
+    if ($session) { Remove-Item -LiteralPath $session -Recurse -Force -ErrorAction SilentlyContinue }
+    if ($hasLock) { $mutex.ReleaseMutex() }
+    if ($mutex) { $mutex.Dispose() }
+}
+exit $exitCode

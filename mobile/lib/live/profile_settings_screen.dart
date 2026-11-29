@@ -127,7 +127,7 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
     }
     // Only the verified Functional flow returns to the originating Profile.
     // Failures and ambiguous saves remain in the editor with their safe error.
-    if (flow.api.settings.isFunctionalLocal &&
+    if (flow.api.settings.usesMidnightUi &&
         flow.error == null &&
         flow.notice != null &&
         ModalRoute.of(context)?.isCurrent == true) {
@@ -156,7 +156,8 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
         ),
       );
     }
-    final functional = flow.api.settings.isFunctionalLocal;
+    final functional = flow.api.settings.usesMidnightUi;
+    final demo = flow.api.settings.isPublicDemo;
     return Scaffold(
       appBar: AppBar(title: const Text('Профайлын тохиргоо')),
       body: SafeArea(
@@ -174,13 +175,14 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        const PatientPageHeading(
+                        PatientPageHeading(
                           icon: Icons.person_outline_rounded,
                           title: 'Миний мэдээлэл',
-                          description:
-                              'Өөрийн эмнэлгийн бүртгэл дэх нэр, холбоо барих утас, '
-                              'төрсөн огноо, хаягаа шинэчилнэ. Утас солих нь '
-                              'тухайн дугаарыг автоматаар баталгаажуулахгүй.',
+                          description: demo
+                              ? 'Зөвхөн зохиомол нэр, утас, хаяг болон огноо оруулна уу.'
+                              : 'Өөрийн эмнэлгийн бүртгэл дэх нэр, холбоо барих утас, '
+                                    'төрсөн огноо, хаягаа шинэчилнэ. Утас солих нь '
+                                    'тухайн дугаарыг автоматаар баталгаажуулахгүй.',
                         ),
                         const SizedBox(height: 22),
                         AutofillGroup(
@@ -193,7 +195,9 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
                                 TextFormField(
                                   controller: _name,
                                   focusNode: _nameFocus,
-                                  autofillHints: const [AutofillHints.name],
+                                  autofillHints: demo
+                                      ? null
+                                      : const [AutofillHints.name],
                                   textInputAction: TextInputAction.next,
                                   onFieldSubmitted: (_) =>
                                       _phoneFocus.requestFocus(),
@@ -214,9 +218,11 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
                                 TextFormField(
                                   controller: _phone,
                                   focusNode: _phoneFocus,
-                                  autofillHints: const [
-                                    AutofillHints.telephoneNumberNational,
-                                  ],
+                                  autofillHints: demo
+                                      ? null
+                                      : const [
+                                          AutofillHints.telephoneNumberNational,
+                                        ],
                                   textInputAction: TextInputAction.next,
                                   onFieldSubmitted: (_) =>
                                       _addressFocus.requestFocus(),
@@ -228,20 +234,26 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
                                     labelText: 'Утасны дугаар',
                                     prefixIcon: Icon(Icons.phone_outlined),
                                   ),
-                                  validator: (value) =>
-                                      value != null &&
-                                          RegExp(r'^\d{8}$')
-                                              .hasMatch(value.trim())
-                                      ? null
-                                      : '8 оронтой утасны дугаар оруулна уу.',
+                                  validator: (value) => demo
+                                      ? (RegExp(r'^0000[0-9]{4}$')
+                                                .hasMatch(value?.trim() ?? '')
+                                            ? null
+                                            : '00001234 шиг жишээ дугаар оруулна уу.')
+                                      : (value != null &&
+                                                RegExp(r'^\d{8}$')
+                                                    .hasMatch(value.trim())
+                                            ? null
+                                            : '8 оронтой утасны дугаар оруулна уу.'),
                                 ),
                                 const SizedBox(height: 10),
                                 TextFormField(
                                   controller: _address,
                                   focusNode: _addressFocus,
-                                  autofillHints: const [
-                                    AutofillHints.streetAddressLine1,
-                                  ],
+                                  autofillHints: demo
+                                      ? null
+                                      : const [
+                                          AutofillHints.streetAddressLine1,
+                                        ],
                                   keyboardType: TextInputType.streetAddress,
                                   textInputAction: TextInputAction.newline,
                                   enabled: _canEdit,

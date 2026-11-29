@@ -76,7 +76,8 @@ public class AuthController(
     JwtService jwt,
     VerificationService verification,
     EmailService emailService,
-    RegistrationOtpService registrationOtp
+    RegistrationOtpService registrationOtp,
+    IEnumerable<IRegistrationAdmissionPolicy> registrationPolicies
 ) : ControllerBase
 {
     [EnableRateLimiting("auth")]
@@ -85,6 +86,13 @@ public class AuthController(
     {
         var phone = r.Phone?.Trim();
         var email = r.Email?.Trim().ToLowerInvariant();
+
+        if (registrationPolicies.Any(policy =>
+            !policy.Permits(phone, email, r.VerificationMethod, r.ClinicId)))
+            return BadRequest(new
+            {
+                error = "Туршилтад @example.invalid хаяг ашиглана уу. Утас хоосон эсвэл 0000-ээр эхэлсэн 8 цифр байна."
+            });
 
         if (string.IsNullOrWhiteSpace(r.FullName))
             return BadRequest(new { error = "Нэр шаардлагатай" });

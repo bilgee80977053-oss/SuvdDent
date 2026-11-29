@@ -136,6 +136,8 @@ public static class EntryPoint
     {
         try
         {
+            if (args.Length > 0 && args[0] == "serve-mobile-demo")
+                return await AcademicHost.RunAsync(AcademicPorts.ParseMobileDemo(args), mobileDemo: true);
             if (args.Length > 0 && args[0] == "serve-memory")
                 return await AcademicHost.RunAsync(AcademicPorts.Parse(args));
             if (args.Length < 2) throw new InvalidOperationException("Usage: plan|create|inspect|check-start <absolute SQLite FILE PATH> [API project directory]");

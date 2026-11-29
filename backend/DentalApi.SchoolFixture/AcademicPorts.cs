@@ -29,6 +29,14 @@ internal sealed class AcademicPorts
             "Usage: serve-memory [--api-port N --web-port M]. Supply both distinct ports in 1024..65535 or neither.");
     }
 
+    internal static AcademicPorts ParseMobileDemo(string[] args)
+    {
+        if (args is ["serve-mobile-demo", "--api-port", var value] && TryPort(value, out var api))
+            return new(api, 0);
+
+        throw new InvalidOperationException("Usage: serve-mobile-demo --api-port <1024..65535>.");
+    }
+
     private static bool TryPort(string value, out int port) =>
         int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out port) &&
         port is >= 1024 and <= 65535;

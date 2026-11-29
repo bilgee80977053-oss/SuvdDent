@@ -1,0 +1,80 @@
+name: Isolated SuvdDent Mobile demo
+on:
+  pull_request:
+    branches: [feature/suvd-dent-midnight-v2]
+    paths:
+      - .github/workflows/mobile-pwa-demo.yml
+  push:
+    branches: [feature/suvd-dent-midnight-v2-mobile]
+permissions:
+  contents: read
+
+jobs:
+  package:
+    if: github.repository == 'bilgee80977053-oss/SuvdDent'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify unchanged Midnight v2 baseline ancestry
+        run: git merge-base --is-ancestor 6a5d846cf4c5733ae3be5ff179120bbb7572a24d HEAD
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: '10.0.402'
+      - name: Pin Flutter SDK and run isolated validation
+        shell: bash
+        run: |
+          sdk="$RUNNER_TEMP/flutter-sdk"
+          git clone --depth=1 --branch 3.47.7 https://github.com/flutter/flutter.git "$sdk"
+          test "$(git -C "$sdk" rev-parse HEAD)" = abaf9c523780a608bd46686fd5e53740a07077f8
+          echo "$sdk/bin" >> "$GITHUB_PATH"
+          node --test scripts/mobile-demo/gateway.test.mjs
+          if [[ -v NEXORA_PG_TEST_CONNECTION || -v PGPASSWORD ]]; then exit 1; fi
+          dotnet test backend/NexoraDental.sln -c Release --filter 'Category!=PostgreSqlIntegration&Category!=PostgreSqlConcurrency'
+          dotnet publish backend/DentalApi.SchoolFixture/DentalApi.SchoolFixture.csproj -c Release --no-self-contained -p:UseAppHost=false -o "$RUNNER_TEMP/demo-runtime"
+      - name: Flutter regression and mobile build
+        working-directory: mobile
+        env:
+          FLUTTER_SUPPRESS_ANALYTICS: 'true'
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter analyze --no-pub
+          flutter test --no-pub
+          flutter build web --release --no-pub --no-web-resources-cdn --no-wasm-dry-run --pwa-strategy=none --target lib/pwa_main.dart --dart-define=SUVDDENT_PWA_ALLOW_LOOPBACK=true
+      - name: Make isolated demo bundle (no tunnel or hosting)
+        run: python3 scripts/mobile-demo/package-mobile.py --web mobile/build/web --runtime "$RUNNER_TEMP/demo-runtime" --output "$RUNNER_TEMP/demo-package" --fixed
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: SuvdDent-Mobile-demo
+          path: ${{ runner.temp }}/demo-package
+          if-no-files-found: error
+          retention-days: 14
+  windows:
+    name: Extracted Mobile demo launcher on Windows
+    runs-on: windows-2025
+    needs: package
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: '10.0.402'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: SuvdDent-Mobile-demo
+          path: ${{ runner.temp }}/downloaded-mobile
+      - name: Verify ZIP and test native Windows PowerShell launcher
+        shell: powershell
+        run: |
+          $src = Join-Path $env:RUNNER_TEMP 'downloaded-mobile'
+          $zip = Join-Path $src 'SuvdDent_Mobile_FIXED.zip'
+          $expected = ((Get-Content -LiteralPath (Join-Path $src 'SHA256SUMS.txt')) -split ' ')[0]
+          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ine $expected) { throw 'Mobile package SHA mismatch.' }
+          $dst = Join-Path $env:RUNNER_TEMP 'Mobile QA path with spaces'
+          Expand-Archive -LiteralPath $zip -DestinationPath $dst
+          .\scripts\mobile-demo\Test-MobileLauncher.Windows.ps1 -PackageRoot (Join-Path $dst 'SuvdDent_Mobile')

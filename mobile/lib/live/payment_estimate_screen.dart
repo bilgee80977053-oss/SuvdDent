@@ -181,7 +181,7 @@ class _PaymentEstimateScreenState extends State<PaymentEstimateScreen> {
     if (!_validSession ||
         _sendingEmail ||
         !widget.allowEstimateEmail ||
-        widget.api.settings.isAcademic) {
+        widget.api.settings.isSandboxCatalog) {
       return;
     }
     final selection = _selectionVersion;
@@ -221,7 +221,7 @@ class _PaymentEstimateScreenState extends State<PaymentEstimateScreen> {
   String _preview(PaymentEstimate quote) => [
     'Suvd Dent',
     'Дархан-Уул • Suvd Dent',
-    if (!widget.api.settings.isAcademic)
+    if (!widget.api.settings.isSandboxCatalog)
       'Сонгосон төлбөрийн арга: ${_methods.firstWhere((m) => m.$1 == _method).$2}',
     'ҮНИЙН МЭДЭЭЛЛИЙН ТӨСӨЛ (ТӨЛБӨРИЙН БАРИМТ БИШ)',
     'Захиалгын дугаар: ${quote.appointmentId}',
@@ -364,7 +364,7 @@ class _PaymentEstimateScreenState extends State<PaymentEstimateScreen> {
                       ],
                     ),
                   ),
-                  if (!widget.api.settings.isAcademic) ...[
+                  if (!widget.api.settings.isSandboxCatalog) ...[
                     const SizedBox(height: 26),
                     Text(
                       'Төлбөрийн хэрэгсэл',
@@ -457,7 +457,7 @@ class _PaymentEstimateScreenState extends State<PaymentEstimateScreen> {
                     ),
                   ],
                   if (widget.allowEstimateEmail &&
-                      !widget.api.settings.isAcademic) ...[
+                      !widget.api.settings.isSandboxCatalog) ...[
                     const SizedBox(height: 28),
                     Text(
                       'Баримт авах сонголт',
@@ -527,7 +527,7 @@ class _PaymentEstimateScreenState extends State<PaymentEstimateScreen> {
                     ],
                   ],
                   const SizedBox(height: 18),
-                  if (!widget.api.settings.isAcademic)
+                  if (!widget.api.settings.isSandboxCatalog)
                     OutlinedButton.icon(
                       onPressed: () => _showInformation(
                         'Баримтын мэдээлэл',
@@ -555,7 +555,7 @@ class _PaymentEstimateScreenState extends State<PaymentEstimateScreen> {
                     label: const Text('Үнийн мэдээллийн төслийг хуулах'),
                   ),
                   const SizedBox(height: 16),
-                  if (widget.api.settings.isAcademic)
+                  if (widget.api.settings.isSandboxCatalog)
                     const Text(
                       'Сургалтын хувилбар. Төлбөр, баримт болон имэйл илгээхгүй.',
                     )

@@ -40,8 +40,13 @@ enum MidnightAuthStage { login, registration, emailReview, otp }
 /// all commands and retains focus, form values, recovery, and navigation.
 class MidnightAuthIntro extends StatelessWidget {
   final MidnightAuthStage stage;
+  final bool isPublicDemo;
 
-  const MidnightAuthIntro({super.key, required this.stage});
+  const MidnightAuthIntro({
+    super.key,
+    required this.stage,
+    this.isPublicDemo = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -54,7 +59,9 @@ class MidnightAuthIntro extends StatelessWidget {
       ),
       MidnightAuthStage.registration => (
         'Бүртгэл үүсгэх',
-        'Кодыг таны имэйл хаяг руу илгээнэ.',
+        isPublicDemo
+            ? '@example.invalid төгсгөлтэй жишээ имэйл зохиож оруулна уу.'
+            : 'Кодыг таны имэйл хаяг руу илгээнэ.',
         '01 / БҮРТГЭЛИЙН МЭДЭЭЛЭЛ',
         Icons.mail_outline_rounded,
       ),
@@ -66,7 +73,9 @@ class MidnightAuthIntro extends StatelessWidget {
       ),
       MidnightAuthStage.otp => (
         'Зургаан оронтой код',
-        'Имэйлээр ирсэн кодоо оруулна уу.',
+        isPublicDemo
+            ? 'Доор харагдах үзүүлэнгийн кодыг оруулна уу.'
+            : 'Имэйлээр ирсэн кодоо оруулна уу.',
         '02 / ИМЭЙЛ БАТАЛГААЖУУЛАХ',
         Icons.lock_outline_rounded,
       ),
