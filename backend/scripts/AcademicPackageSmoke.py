@@ -24,8 +24,22 @@ def diagnostic(line):
     value = line.strip()
     if value.startswith("Academic launcher check: "):
         return value[:170]
-    if value.startswith(("School demo stopped: [PORT_IN_USE]", "School demo stopped: [ALREADY_RUNNING]")):
-        return value[:210]
+    if value.startswith("School demo stopped: "):
+        # Emit only the known status/error categories from the runner. Do not
+        # emit arbitrary exception text or console output containing test codes.
+        if value.startswith(("School demo stopped: [PORT_IN_USE]", "School demo stopped: [ALREADY_RUNNING]")):
+            return value[:210]
+        stderr = value[len("School demo stopped: "):]
+        categories = {
+            "түгжээ": "launcher lock",
+            "код ": "launcher/API startup error",
+            "10013": "Windows access denied 10013",
+            ".NET": "runtime prerequisite",
+            "ZIP": "archive prerequisite",
+        }
+        return "Launcher failure: " + next((label for key, label in categories.items() if key in stderr), "unclassified")
+    if value.startswith("UnicodeEncodeError:"):
+        return "Launcher output encoding error (UnicodeEncodeError)."
     found = re.match(r"^(?:Unhandled exception\. )?((?:System|Microsoft|SQLitePCL)\.[A-Za-z0-9_.]+Exception)\b", value)
     if found:
         return "Backend exception type: " + found.group(1)
@@ -59,7 +73,9 @@ def assert_rejected(command, demo, reason, port=None, require_owner=False):
                             stderr=subprocess.STDOUT, encoding="utf-8", errors="replace", timeout=40)
     line = next((line for line in result.stdout.splitlines() if reason in line), "")
     if result.returncode == 0 or "SUVDDENT ACADEMIC READY" in result.stdout or not line:
-        raise RuntimeError(f"Launcher did not reject startup for {reason}.")
+        notes = [marker for entry in result.stdout.splitlines() if (marker := diagnostic(entry))]
+        raise RuntimeError(f"Launcher did not reject startup for {reason} "
+                           f"(exit={result.returncode}, diagnostics={notes[:12]}).")
     if port is not None and not re.search(rf"\b{port}\b", line):
         raise RuntimeError("Launcher did not identify the occupied port.")
     if require_owner and not re.search(rf"\bPID {os.getpid()}\b", line):

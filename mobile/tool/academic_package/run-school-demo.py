@@ -211,17 +211,19 @@ def demo_environment():
     }
 
 
-def relay(child, ready, address_in_use):
+def relay(child, ready, address_in_use, bind_denied):
     for line in child.stdout:
         print(line, end="", flush=True)
         if ("AddressInUseException" in line or "address already in use" in line.lower()
                 or re.search(r"SocketException\s*\(10048\)", line)):
             address_in_use.set()
+        if re.search(r"SocketException\s*\(10013\)", line):
+            bind_denied.set()
         if line.strip() == "SUVDDENT ACADEMIC READY":
             ready.set()
 
 
-def wait_for_api(child, ready, api_port, address_in_use, output_thread, check):
+def wait_for_api(child, ready, api_port, address_in_use, bind_denied, output_thread, check):
     opener = build_opener(ProxyHandler({}))
     end = time.monotonic() + 25
     while time.monotonic() < end and child.poll() is None:
@@ -239,6 +241,13 @@ def wait_for_api(child, ready, api_port, address_in_use, output_thread, check):
         if address_in_use.is_set():
             check("API port in use.")
             raise busy_port_error("API", api_port)
+        if bind_denied.is_set():
+            owners = windows_port_owners(api_port)
+            if owners:
+                check("API port in use.")
+                raise busy_port_error("API", api_port, owners)
+            raise RuntimeError(f"API порт {api_port}-ыг Windows нээхийг зөвшөөрсөнгүй (10013). "
+                               "Эзэмшигч процесс олдоогүй тул өөр сул порт сонгоно уу.")
         raise RuntimeError(f"Сургалтын API эхлэхээс өмнө зогслоо (код {exit_code}). "
                            "Дээрх консолоос шалтгааныг шалгана уу.")
     raise RuntimeError("Сургалтын API хугацаандаа бэлэн болсонгүй. Дээрх консолоос алдааг шалгана уу.")
@@ -265,6 +274,14 @@ def run(no_browser, diagnostics=False, api_port=API_PORT, web_port=WEB_PORT):
                                                  runtimes.stdout, re.MULTILINE):
         raise RuntimeError(".NET 10 ASP.NET Core Runtime шаардлагатай. Зөвхөн .NET Runtime хангалтгүй.")
     check("ASP.NET Core Runtime found; checking local ports.")
+    # On Windows a positive listener snapshot is a useful early diagnostic.
+    # An empty/failed snapshot is not proof of availability; bind is still authoritative.
+    if os.name == "nt":
+        for kind, port in (("API", api_port), ("Web", web_port)):
+            owners = windows_port_owners(port)
+            if owners:
+                check(f"{kind} port in use.")
+                raise busy_port_error(kind, port, owners)
     handler = partial(LocalFiles, directory=ROOT / "web", api_port=api_port, web_port=web_port)
     try:
         server = LoopbackWebServer((HOST, web_port), handler)
@@ -289,11 +306,11 @@ def run(no_browser, diagnostics=False, api_port=API_PORT, web_port=WEB_PORT):
                                   "--api-port", str(api_port), "--web-port", str(web_port)], cwd=FIXTURE.parent,
                                  env=demo_environment(), stdout=subprocess.PIPE,
                                  stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
-        ready, address_in_use = Event(), Event()
-        output_thread = Thread(target=relay, args=(child, ready, address_in_use), daemon=True)
+        ready, address_in_use, bind_denied = Event(), Event(), Event()
+        output_thread = Thread(target=relay, args=(child, ready, address_in_use, bind_denied), daemon=True)
         output_thread.start()
         try:
-            wait_for_api(child, ready, api_port, address_in_use, output_thread, check)
+            wait_for_api(child, ready, api_port, address_in_use, bind_denied, output_thread, check)
             check("Isolated API health passed.")
             print(f"School demo: {url} (synthetic data only)", flush=True)
             if not no_browser:
@@ -313,6 +330,11 @@ def run(no_browser, diagnostics=False, api_port=API_PORT, web_port=WEB_PORT):
 
 
 def main():
+    if os.name == "nt":
+        # Also covers direct Python invocation when redirected to a pipe.
+        for stream in (sys.stdout, sys.stderr):
+            if hasattr(stream, "reconfigure"):
+                stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--no-browser", action="store_true")
     parser.add_argument("--diagnostics", action="store_true", help="Show safe startup stages.")
