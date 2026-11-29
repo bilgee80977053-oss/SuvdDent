@@ -25,11 +25,16 @@ README = """SuvdDent | Багшид үзүүлэх сургалтын хувил
 Шаардлага: Python 3.8+, .NET 10 ASP.NET Core Runtime, Chrome/Edge.
 Энэ нь зөвхөн компьютер дээр ажиллах сургалтын жишээ.
 Бүртгэлд зохиомол нэр, 0000xxxx утас, @example.invalid имэйл ашиглана.
-OTP нь зөвхөн серверийн цонхонд гарна. Бодит SMS/имэйл илгээхгүй.
+Имэйлээ шалгаад «Код авах» дээр дар. OTP нь зөвхөн серверийн цонхонд гарна.
+Бодит SMS/имэйл илгээхгүй.
 Өвчтөн, эмнэлэг, цаг захиалга нь зохиомол. Төлбөр хийхгүй.
 Үзүүлэх дараалал: Нэвтрэх → Үйлчилгээ → Эмч → Сул цаг → Захиалга.
 Дараа нь Миний захиалгаас цаг шилжүүлэх эсвэл цуцлахыг үзүүлнэ.
-Windows дээр 5018 эсвэл 7357 порт завгүй бол өмнөх демогоо хаана.
+Windows дээр порт завгүй бол launcher боломжтой үед процессын нэр, PID-г
+харуулна; өөр аппыг хаахгүй. Өмнөх SuvdDent демог өөрийн цонхноос хаах
+эсвэл хоёр өөр порт сонгоно.
+Жишээ: START_WINDOWS.cmd --api-port 2518 --web-port 9357
+Хөтөч нээгдэхгүй бол launcher-ийн харуулсан вэб хаягийг нээнэ.
 Демо зогсоход тухайн ээлжийн мэдээлэл устна. Интернэтэд нийтлэхгүй.
 """
 
@@ -68,8 +73,8 @@ def main():
     require(re.search(r'"useLocalCanvasKit"\s*:\s*true',
                       (args.web / "flutter_bootstrap.js").read_text(encoding="utf-8")),
             "Build web with --no-web-resources-cdn before packaging.")
-    require(b"http://127.0.0.1:5018" in (args.web / "main.dart.js").read_bytes(),
-            "Academic loopback API was not found. Build the dedicated academic entry.")
+    require(b"suvddent-academic-config.json" in (args.web / "main.dart.js").read_bytes(),
+            "Academic runtime configuration was not found. Build the dedicated academic entry.")
     require(all((args.fixture / f"DentalApi.SchoolFixture.{extension}").is_file()
                 for extension in ("dll", "deps.json", "runtimeconfig.json")), "Published fixture is missing.")
     require(args.out.parent.is_dir(), "ZIP parent directory must exist.")

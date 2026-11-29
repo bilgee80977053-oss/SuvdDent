@@ -12,6 +12,30 @@ namespace DentalApi.IntegrationTests;
 
 public sealed class SchoolFixtureTests
 {
+    [Theory]
+    [InlineData("serve-memory", 5018, 7357)]
+    [InlineData("serve-memory --api-port 5028 --web-port 7367", 5028, 7367)]
+    [InlineData("serve-memory --web-port 65535 --api-port 1024", 1024, 65535)]
+    public void Academic_ports_accept_only_the_default_or_a_valid_pair(string input, int api, int web)
+    {
+        var ports = AcademicPorts.Parse(input.Split(' '));
+        Assert.Equal(api, ports.Api);
+        Assert.Equal(web, ports.Web);
+    }
+
+    [Theory]
+    [InlineData("serve-memory --api-port 5028")]
+    [InlineData("serve-memory --web-port 7367")]
+    [InlineData("serve-memory --api-port 5028 --api-port 5029")]
+    [InlineData("serve-memory --api-port 5028 --web-port 5028")]
+    [InlineData("serve-memory --api-port 1023 --web-port 7367")]
+    [InlineData("serve-memory --api-port 5028 --web-port 65536")]
+    [InlineData("serve-memory --api-port +5028 --web-port 7367")]
+    [InlineData("serve-memory --api-port 0.0.0.0:5028 --web-port 7367")]
+    [InlineData("serve-memory --api-port 5028 --web-port 7367 extra")]
+    public void Academic_ports_reject_unsafe_unpaired_or_malformed_arguments(string input) =>
+        Assert.Throws<InvalidOperationException>(() => AcademicPorts.Parse(input.Split(' ')));
+
     [Fact]
     public void Missing_opt_in_and_private_password_fail_closed()
     {

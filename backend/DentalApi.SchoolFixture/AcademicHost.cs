@@ -15,10 +15,9 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 namespace DentalApi.SchoolFixture;
 
 /// <summary>A separate classroom runner; never started by the deployed API.</summary>
-internal sealed class AcademicHost : WebApplicationFactory<Program>
+internal sealed class AcademicHost(AcademicPorts ports) : WebApplicationFactory<Program>
 {
-    private const int Port = 5018;
-    private static readonly Uri Origin = new($"http://127.0.0.1:{Port}");
+    private readonly Uri _origin = new($"http://127.0.0.1:{ports.Api}");
     private readonly string _connectionString = new SqliteConnectionStringBuilder
     {
         DataSource = $"suvddent-academic-{Guid.NewGuid():N}",
@@ -28,25 +27,25 @@ internal sealed class AcademicHost : WebApplicationFactory<Program>
     private readonly string _clinicKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(48));
     private readonly string _platformKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(48));
 
-    internal static async Task<int> RunAsync()
+    internal static async Task<int> RunAsync(AcademicPorts ports)
     {
         if (Environment.GetEnvironmentVariable("NEXORA_PG_TEST_CONNECTION") is not null ||
             Environment.GetEnvironmentVariable("PGPASSWORD") is not null)
             throw new InvalidOperationException("Remove PostgreSQL test and password variables before starting the classroom runner.");
 
-        await using var host = new AcademicHost();
+        await using var host = new AcademicHost(ports);
         // An exclusively owned anchor keeps data in memory until this process exits.
         await using var anchor = new SqliteConnection(host._connectionString);
         await anchor.OpenAsync();
-        host.UseKestrel(options => options.Listen(IPAddress.Loopback, Port));
+        host.UseKestrel(options => options.Listen(IPAddress.Loopback, ports.Api));
         var password = "Demo-" + Convert.ToHexString(RandomNumberGenerator.GetBytes(6)) + "!";
         var clinicId = await host.SeedAsync(password);
         using var client = host.CreateDefaultClient();
-        if (client.BaseAddress != Origin)
+        if (client.BaseAddress != host._origin)
             throw new InvalidOperationException("Refusing unexpected academic host address.");
 
         Console.WriteLine("SUVDDENT ACADEMIC READY");
-        Console.WriteLine($"API: {Origin.GetLeftPart(UriPartial.Authority)} | Clinic ID: {clinicId}");
+        Console.WriteLine($"API: {host._origin.GetLeftPart(UriPartial.Authority)} | Clinic ID: {clinicId}");
         Console.WriteLine("Synthetic accounts (same password):");
         Console.WriteLine("  school-patient@example.invalid");
         Console.WriteLine("  school-director@example.invalid");
@@ -74,8 +73,8 @@ internal sealed class AcademicHost : WebApplicationFactory<Program>
                 ["Database:Provider"] = "Sqlite",
                 ["ConnectionStrings:Default"] = _connectionString,
                 ["AllowedHosts"] = "127.0.0.1;localhost",
-                ["Cors:AllowedOrigins:0"] = "http://localhost:7357",
-                ["Cors:AllowedOrigins:1"] = "http://127.0.0.1:7357",
+                ["Cors:AllowedOrigins:0"] = $"http://localhost:{ports.Web}",
+                ["Cors:AllowedOrigins:1"] = $"http://127.0.0.1:{ports.Web}",
                 ["Jwt:Key"] = _clinicKey,
                 ["Jwt:Issuer"] = "SuvdDentAcademicClinic",
                 ["Jwt:Audience"] = "SuvdDentAcademicPatient",

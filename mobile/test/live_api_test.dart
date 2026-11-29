@@ -973,19 +973,19 @@ void main() {
         if (r.url.path.endsWith('/registration-code')) {
           reissues++;
           final body = jsonDecode(r.body);
-          expect(body['verificationMethod'], 'sms');
+          expect(body['verificationMethod'], 'email');
           expect(body['registrationToken'], 'synthetic-start');
           return response({
             'message': 'Код илгээлээ.',
             'userId': 9,
-            'registrationToken': 'synthetic-switched',
+            'registrationToken': 'synthetic-resent',
             'retryAfterSeconds': 60,
           });
         }
         if (r.url.path.endsWith('/verify')) {
           verifications++;
           final body = jsonDecode(r.body);
-          expect(body['registrationToken'], 'synthetic-switched');
+          expect(body['registrationToken'], 'synthetic-resent');
           if (body['code'] == '000000') {
             return response({
               'error': 'Код буруу',
@@ -1037,12 +1037,10 @@ void main() {
       await tester.enterText(fields.at(4), 'synthetic-password');
       await press('Бүртгэл үүсгэх');
       expect(registrations, 0);
-      expect(
-        find.text('Баталгаажуулах код авах аргаа сонгоно уу'),
-        findsOneWidget,
-      );
+      expect(find.text('Имэйл хаягаа баталгаажуулна уу'), findsOneWidget);
       expect(find.text('s•••@e•••'), findsOneWidget);
-      expect(find.text('•••• 33'), findsOneWidget);
+      expect(find.textContaining('SMS'), findsNothing);
+      expect(find.text('•••• 33'), findsNothing);
       expect(find.text('synthetic@example.invalid'), findsNothing);
       await press('Код авах');
       expect(registrations, 1);
@@ -1051,25 +1049,17 @@ void main() {
       expect(find.text('Дахин хүсэх хүртэл 01:00'), findsOneWidget);
       final resend = find.widgetWithText(OutlinedButton, 'Код дахин авах');
       expect(tester.widget<OutlinedButton>(resend).onPressed, isNull);
-      final change = find.widgetWithText(
-        OutlinedButton,
-        'Баталгаажуулах аргаа солих',
-      );
-      await tester.ensureVisible(change);
-      await tester.pumpAndSettle();
-      await tester.tap(change);
-      await tester.pumpAndSettle();
-      final sms = find.text('Утасны дугаараар — SMS');
-      await tester.ensureVisible(sms);
-      await tester.pumpAndSettle();
-      await tester.tap(sms);
-      await tester.pumpAndSettle();
-      final send = find.widgetWithText(FilledButton, 'Код авах');
-      expect(tester.widget<FilledButton>(send).onPressed, isNull);
+      expect(find.text('Баталгаажуулах аргаа солих'), findsNothing);
+      expect(find.text('s•••@e•••'), findsOneWidget);
       await tester.pump(const Duration(seconds: 60));
-      await press('Код авах');
+      expect(tester.widget<OutlinedButton>(resend).onPressed, isNotNull);
+      await tester.ensureVisible(resend);
+      await tester.pumpAndSettle();
+      await tester.tap(resend);
+      await tester.pumpAndSettle();
       expect(reissues, 1);
-      expect(find.text('•••• 33'), findsOneWidget);
+      expect(find.text('s•••@e•••'), findsOneWidget);
+      expect(find.textContaining('SMS'), findsNothing);
       final otp = find.byKey(const ValueKey('otp-input'));
       expect(find.byKey(const ValueKey('otp-cell-5')), findsOneWidget);
       expect(tester.widget<TextFormField>(otp).enabled, isTrue);
@@ -1107,6 +1097,70 @@ void main() {
       expect(find.byType(TextFormField), findsNWidgets(2));
       expect(api.authenticated, isFalse);
       expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+  testWidgets(
+    'Unavailable registration email leaves the masked review and does not open OTP',
+    (tester) async {
+      var requests = 0;
+      final api = makeApi((r) {
+        expect(r.url.path, '/api/Auth/register');
+        expect(jsonDecode(r.body)['verificationMethod'], 'email');
+        requests++;
+        // Provider configuration unavailable before saving a pending account.
+        return response({
+          'error': 'Имэйл үйлчилгээ түр ажиллахгүй байна.',
+          'reason': 'delivery_unavailable',
+        }, 503);
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          home: LivePatientFlow(settings: settings, api: api),
+        ),
+      );
+      Future<void> press(String text) async {
+        final target = find.widgetWithText(FilledButton, text);
+        await tester.ensureVisible(target);
+        await tester.pumpAndSettle();
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+      }
+
+      await press('Цаг сонгох');
+      await tester.tap(find.text('Бүртгүүлэх'));
+      await tester.pumpAndSettle();
+      final fields = find.byType(TextFormField);
+      final inputs = [
+        'Тест',
+        '99112233',
+        'synthetic@example.invalid',
+        'synthetic-password',
+        'synthetic-password',
+      ];
+      for (var i = 0; i < inputs.length; i++) {
+        await tester.ensureVisible(fields.at(i));
+        await tester.pumpAndSettle();
+        await tester.enterText(fields.at(i), inputs[i]);
+      }
+      await press('Бүртгэл үүсгэх');
+      await press('Код авах');
+      expect(requests, 1);
+      expect(api.authenticated, isFalse);
+      expect(find.text('Имэйл хаягаа баталгаажуулна уу'), findsOneWidget);
+      expect(find.text('s•••@e•••'), findsOneWidget);
+      expect(
+        find.text(
+          'Баталгаажуулах код илгээж чадсангүй. Түр хүлээгээд дахин оролдоно уу.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('otp-input')), findsNothing);
+      expect(find.textContaining('SMS'), findsNothing);
+      expect(
+        find.widgetWithText(OutlinedButton, 'Бүртгэлийн мэдээлэл засах'),
+        findsOneWidget,
+      );
       await tester.pumpWidget(const SizedBox());
     },
   );

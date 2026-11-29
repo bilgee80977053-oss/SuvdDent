@@ -55,11 +55,11 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
       recoveringEmail = false,
       showHistory = false,
       showDashboard = false;
-  bool selectingVerificationMethod = false;
-  RegistrationMethod? selectedMethod, sentMethod;
+  bool reviewingRegistrationEmail = false;
+  bool emailCodeAccepted = false;
   Timer? resendTimer;
   int resendSeconds = 0;
-  static const methodTitle = 'Баталгаажуулах код авах аргаа сонгоно уу';
+  static const emailReviewTitle = 'Имэйл хаягаа баталгаажуулна уу';
 
   static const titles = [
     'Эмнэлэг сонгох',
@@ -108,8 +108,8 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
       }
       showHistory = false;
       showDashboard = false;
-      selectingVerificationMethod = false;
-      selectedMethod = sentMethod = null;
+      reviewingRegistrationEmail = false;
+      emailCodeAccepted = false;
       resendTimer?.cancel();
       resendSeconds = 0;
     }
@@ -284,13 +284,13 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
               if (!authKey.currentState!.validate()) return;
               final secret = password.text;
               if (registering) {
-                openMethodSelection();
+                openEmailReview();
               } else {
                 await flow.login(identifier.text.trim(), secret);
                 if (mounted) password.clear();
               }
             }),
-            if (flow.registration != null && sentMethod != null)
+            if (flow.registration != null && emailCodeAccepted)
               button('Ирсэн кодыг оруулах', returnToOtp, secondary: true),
             if (!registering)
               button(
@@ -309,7 +309,9 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
               const Text(
                 'Өмнө бүртгүүлсэн имэйлээ оруулаад баталгаажуулах '
                 'кодыг дахин хүснэ үү. Имэйл үйлчилгээ ажиллахгүй бол '
-                'код ирэхгүй, бүртгэл идэвхжихгүй.',
+                'код ирэхгүй, бүртгэл идэвхжихгүй. '
+                'Шинэ бүртгэл тасалдсан бол Бүртгүүлэх хэсэгт анх '
+                'оруулсан мэдээллээрээ үргэлжлүүлнэ үү.',
               ),
               const SizedBox(height: 12),
               field(
@@ -351,12 +353,7 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
       ),
     ),
   );
-  String maskedDestination(RegistrationMethod method) {
-    if (method == RegistrationMethod.sms) {
-      final number = phone.text.trim();
-      if (number.length < 2) return '';
-      return '•••• ${number.substring(number.length - 2)}';
-    }
+  String maskedRegistrationEmail() {
     final address = email.text.trim();
     final separator = address.indexOf('@');
     if (separator <= 0 || separator == address.length - 1) return '';
@@ -366,15 +363,10 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
     return '$localFirst•••@$domainFirst•••';
   }
 
-  void openMethodSelection() {
+  void openEmailReview() {
     FocusScope.of(context).unfocus();
     setState(() {
-      selectedMethod =
-          sentMethod ??
-          (email.text.trim().isNotEmpty
-              ? RegistrationMethod.email
-              : RegistrationMethod.sms);
-      selectingVerificationMethod = true;
+      reviewingRegistrationEmail = true;
       flow.error = null;
       flow.notice = null;
     });
@@ -384,7 +376,7 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
   void returnToOtp() {
     FocusScope.of(context).unfocus();
     setState(() {
-      selectingVerificationMethod = false;
+      reviewingRegistrationEmail = false;
       flow.error = null;
       flow.notice = null;
       flow.step = 2;
@@ -406,7 +398,7 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
     });
   }
 
-  Future<void> sendRegistrationCode(RegistrationMethod method) async {
+  Future<void> sendRegistrationEmailCode() async {
     if (flow.busy || resendSeconds > 0) return;
     final pending = flow.registration;
     if (pending == null) {
@@ -414,11 +406,11 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
         name.text.trim(),
         email.text.trim(),
         password.text,
-        phone.text.trim().isEmpty ? null : phone.text.trim(),
-        method,
+        phone.text.trim(),
+        RegistrationMethod.email,
       );
     } else {
-      await flow.requestRegistrationCode(method);
+      await flow.requestRegistrationCode(RegistrationMethod.email);
     }
     if (!mounted || flow.step == 0) return;
     final currentPending = flow.registration;
@@ -433,11 +425,12 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
               ? currentPending?.retryAfterSeconds
               : null);
       if (seconds != null && seconds > 0) startResendCountdown(seconds);
-      if (pending == null && currentPending?.method != null) {
+      if (pending == null &&
+          currentPending?.method == RegistrationMethod.email) {
         // The server found a previous accepted delivery; no new code was sent.
         setState(() {
-          sentMethod = currentPending!.method;
-          selectingVerificationMethod = false;
+          emailCodeAccepted = true;
+          reviewingRegistrationEmail = false;
           flow.step = 2;
         });
       }
@@ -446,8 +439,8 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
     if (currentPending == null) return;
     code.clear();
     setState(() {
-      sentMethod = method;
-      selectingVerificationMethod = false;
+      emailCodeAccepted = true;
+      reviewingRegistrationEmail = false;
     });
     startResendCountdown(currentPending.retryAfterSeconds ?? 60);
   }
@@ -476,51 +469,28 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
     ),
   );
 
-  Widget methodSelection() {
-    final sms = maskedDestination(RegistrationMethod.sms);
-    final mail = maskedDestination(RegistrationMethod.email);
-    final current = selectedMethod;
-    final canSend =
-        current != null &&
-        maskedDestination(current).isNotEmpty &&
-        resendSeconds == 0;
+  Widget emailReview() {
+    final destination = maskedRegistrationEmail();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        ClinicalChoiceCard(
-          icon: Icons.sms_outlined,
-          label: 'Утасны дугаараар — SMS',
-          subtitle: sms.isEmpty ? 'Утасны дугаар оруулаагүй' : sms,
-          selected: current == RegistrationMethod.sms,
-          onTap: flow.busy || sms.isEmpty
-              ? null
-              : () => setState(() => selectedMethod = RegistrationMethod.sms),
+        ClinicalInfoPanel(
+          title: 'Бүртгэлийн имэйл',
+          children: [ClinicalDetail('Код авах хаяг', destination)],
         ),
-        ClinicalChoiceCard(
-          icon: Icons.mail_outline_rounded,
-          label: 'Имэйл хаягаар — Email',
-          subtitle: mail.isEmpty ? 'Имэйл хаяг оруулаагүй' : mail,
-          selected: current == RegistrationMethod.email,
-          onTap: flow.busy || mail.isEmpty
-              ? null
-              : () => setState(() => selectedMethod = RegistrationMethod.email),
+        const SizedBox(height: 12),
+        Text(
+          widget.settings.isAcademic
+              ? 'Сургалтын горимд бодит имэйл илгээхгүй. Код серверийн цонхонд гарна.'
+              : 'Бүртгэлээ идэвхжүүлэх 6 оронтой кодыг энэ имэйл хаягаар хүснэ үү.',
         ),
-        if (current == RegistrationMethod.sms)
-          const Padding(
-            padding: EdgeInsets.only(bottom: 8),
-            child: Text(
-              'SMS-ээр нэвтрэх бүртгэлээ баталгаажуулна. Цаг захиалахад баталгаажсан имэйл шаардлагатай.',
-            ),
-          ),
-        if (widget.settings.isAcademic)
-          const Text(
-            'Сургалтын горим: SMS болон имэйл бодитоор илгээхгүй. Код серверийн цонхонд гарна.',
-          ),
         if (resendSeconds > 0) resendStatus(),
-        button('Код авах', () {
-          if (current != null) sendRegistrationCode(current);
-        }, enabled: canSend),
-        if (sentMethod != null)
+        button(
+          'Код авах',
+          sendRegistrationEmailCode,
+          enabled: destination.isNotEmpty && resendSeconds == 0,
+        ),
+        if (emailCodeAccepted)
           button('Код оруулах хэсэг рүү буцах', returnToOtp, secondary: true)
         else if (flow.registration == null)
           button(
@@ -534,12 +504,12 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
 
   void backFromVerification() {
     if (flow.busy) return;
-    if (selectingVerificationMethod) {
-      if (sentMethod != null) {
+    if (reviewingRegistrationEmail) {
+      if (emailCodeAccepted) {
         returnToOtp();
       } else if (flow.registration == null) {
         setState(() {
-          selectingVerificationMethod = false;
+          reviewingRegistrationEmail = false;
           flow.error = null;
           flow.notice = null;
         });
@@ -547,9 +517,9 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
         flow.logout();
       }
     } else if (flow.step == 2 &&
-        sentMethod != null &&
+        emailCodeAccepted &&
         flow.registration != null) {
-      openMethodSelection();
+      openEmailReview();
     } else {
       flow.back();
     }
@@ -573,8 +543,7 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
         flow.changed();
       });
     }
-    final method = sentMethod;
-    final destination = method == null ? '' : maskedDestination(method);
+    final destination = maskedRegistrationEmail();
     return AutofillGroup(
       onDisposeAction: AutofillContextAction.cancel,
       child: Form(
@@ -584,32 +553,25 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
           children: [
             if (destination.isNotEmpty)
               ClinicalInfoPanel(
-                title: method == RegistrationMethod.sms
-                    ? 'Утасны дугаараар · SMS'
-                    : 'Имэйл хаягаар · Email',
-                children: [ClinicalDetail('Сонгосон хаяг', destination)],
+                title: 'Имэйл баталгаажуулалт',
+                children: [ClinicalDetail('Код авах хаяг', destination)],
               ),
             const SizedBox(height: 12),
             Text(
               widget.settings.isAcademic
-                  ? 'Серверийн цонхонд гарсан сургалтын кодыг оруулна уу. Бодит мессеж илгээгээгүй.'
-                  : 'Сонгосон сувгаар хүлээж авсан кодоо оруулна уу. Код 120 секунд хүчинтэй.',
+                  ? 'Серверийн цонхонд гарсан сургалтын кодыг оруулна уу. Бодит имэйл илгээгээгүй.'
+                  : 'Имэйлээр ирсэн 6 оронтой кодоо оруулна уу. Ирсэн захиа болон спам хавтсаа шалгаарай. Код 2 минут хүчинтэй.',
             ),
             const SizedBox(height: 16),
             oneTimeCodeInput(),
             button('Код шалгах', submitOtp),
-            if (method != null &&
+            if (emailCodeAccepted &&
                 flow.registration?.registrationToken != null) ...[
               resendStatus(),
               button(
                 'Код дахин авах',
-                () => sendRegistrationCode(method),
+                sendRegistrationEmailCode,
                 enabled: resendSeconds == 0,
-                secondary: true,
-              ),
-              button(
-                'Баталгаажуулах аргаа солих',
-                openMethodSelection,
                 secondary: true,
               ),
             ],
@@ -749,7 +711,6 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
 
   Future<void> submitOtp() async {
     if (flow.busy || !(verifyKey.currentState?.validate() ?? false)) return;
-    final wasSms = sentMethod == RegistrationMethod.sms;
     await flow.verify(code.text);
     if (!mounted) return;
     code.clear();
@@ -757,13 +718,9 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
       resendTimer?.cancel();
       setState(() {
         registering = false;
-        selectingVerificationMethod = false;
-        selectedMethod = sentMethod = null;
+        reviewingRegistrationEmail = false;
+        emailCodeAccepted = false;
         resendSeconds = 0;
-        if (wasSms) {
-          flow.notice =
-              '${flow.notice} Цаг захиалахад баталгаажсан имэйл шаардлагатай.';
-        }
       });
     }
   }
@@ -1535,8 +1492,8 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
       7: 'АЛХАМ 04 / 04    •    Баталгаажуулалт',
     };
     final isBooking = flow.step >= 4;
-    final title = selectingVerificationMethod
-        ? methodTitle
+    final title = reviewingRegistrationEmail
+        ? emailReviewTitle
         : flow.step == 2 && flow.session != null
         ? 'Нэвтрэлт амжилттай'
         : titles[flow.step];
@@ -1551,8 +1508,8 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
           titleKey: const ValueKey('screen-title'),
           description: isBooking
               ? null
-              : selectingVerificationMethod
-              ? '6 оронтой код авах сувгаа сонгоорой.'
+              : reviewingRegistrationEmail
+              ? 'Имэйл хаягаа нягталсны дараа код хүсээрэй.'
               : flow.step == 2 && flow.session == null
               ? null
               : stepHint,
@@ -1600,12 +1557,12 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
           Semantics(liveRegion: true, child: Text(flow.notice!)),
         if (flow.step == 1 || (flow.step == 2 && flow.session == null))
           TweenAnimationBuilder<double>(
-            key: ValueKey((flow.step, selectingVerificationMethod)),
+            key: ValueKey((flow.step, reviewingRegistrationEmail)),
             duration: clinicalMotion(context, 180),
             tween: Tween(begin: .88, end: 1),
             builder: (context, opacity, child) =>
                 Opacity(opacity: opacity, child: child),
-            child: selectingVerificationMethod ? methodSelection() : screen(),
+            child: reviewingRegistrationEmail ? emailReview() : screen(),
           )
         else
           screen(),
