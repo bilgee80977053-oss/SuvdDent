@@ -2,7 +2,8 @@
 param(
     [switch] $LocalOnly,
     [ValidateRange(1024, 65535)] [int] $GatewayPort = 7358,
-    [ValidateRange(1024, 65535)] [int] $BackendPort = 5019
+    [ValidateRange(1024, 65535)] [int] $BackendPort = 5019,
+    [ValidateSet("http2", "quic", "auto")] [string] $TunnelProtocol = "http2"
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -93,28 +94,55 @@ function Assert-PortUnused([int] $Port) {
     finally { $probe.Stop() }
 }
 
-function Test-DemoReady([string] $Url, [string] $ProofToken) {
+# Return allowlisted stages only. Never print response bodies, headers or exception messages.
+function Get-DemoHttpFailure($ErrorRecord, [string] $Stage) {
+    $ex = $ErrorRecord.Exception
+    while ($ex -and -not ($ex -is [Net.WebException])) { $ex = $ex.InnerException }
+    if (-not $ex) { return "$Stage`_REQUEST_OR_PAYLOAD" }
+    if ($ex.Response) {
+        try { return "$Stage`_HTTP_$([int] $ex.Response.StatusCode)" }
+        finally { $ex.Response.Dispose() }
+    }
+    return "$Stage`_$($ex.Status)"
+}
+
+function Get-DemoHttpRequest([string] $Url, [string] $OriginHost = '') {
+    $request = [Net.HttpWebRequest]::Create($Url)
+    $request.AllowAutoRedirect = $false
+    $request.Proxy = $null
+    $request.Timeout = 4500
+    $request.ReadWriteTimeout = 4500
+    $request.AutomaticDecompression = [Net.DecompressionMethods]::GZip -bor [Net.DecompressionMethods]::Deflate
+    if ($OriginHost) {
+        if (-not ([uri] $Url).IsLoopback -or ([uri] $Url).Scheme -cne 'http') {
+            throw 'Forwarded headers are only for the loopback ownership probe.'
+        }
+        $request.Host = $OriginHost
+        $request.Headers['X-Forwarded-Proto'] = 'https'
+    }
+    return $request
+}
+
+function Test-DemoReady([string] $Url, [string] $ProofToken, [string] $OriginHost = '') {
     $response = $null
     $reader = $null
     try {
-        $request = [Net.HttpWebRequest]::Create($Url + '/__mobile_demo/health')
-        $request.AllowAutoRedirect = $false
-        $request.Proxy = $null
-        $request.Timeout = 3500
-        $request.ReadWriteTimeout = 3500
+        $request = Get-DemoHttpRequest ($Url + '/__mobile_demo/health') $OriginHost
         $request.Headers['X-SuvdDent-Demo-Proof'] = $ProofToken
         $response = $request.GetResponse()
-        if ([int] $response.StatusCode -ne 200 -or $response.Headers['X-SuvdDent-Demo-Proof'] -cne $ProofToken) { return $false }
+        if ([int] $response.StatusCode -ne 200) { return "HEALTH_HTTP_$([int] $response.StatusCode)" }
+        if ($response.Headers['X-SuvdDent-Demo-Proof'] -cne $ProofToken) { return 'HEALTH_PROOF_MISMATCH' }
         $reader = New-Object IO.StreamReader ($response.GetResponseStream())
         $buffer = New-Object char[] 512
         $read = $reader.ReadBlock($buffer, 0, 512)
-        if ($read -le 0 -or $read -ge 512) { return $false }
+        if ($read -le 0 -or $read -ge 512) { return 'HEALTH_BODY_SIZE' }
         $payload = (-join $buffer[0..($read - 1)]) | ConvertFrom-Json
-        return $payload.service -ceq 'suvddent-mobile-demo' -and ($payload.ready -is [bool]) -and $payload.ready
-    } catch {
-        if ($_.Exception -is [Net.WebException] -and $_.Exception.Response) { $_.Exception.Response.Dispose() }
-        return $false
-    } finally {
+        if ($payload.service -cne 'suvddent-mobile-demo' -or $payload.ready -isnot [bool] -or -not $payload.ready) {
+            return 'HEALTH_BODY_MISMATCH'
+        }
+        return 'OK'
+    } catch { return (Get-DemoHttpFailure $_ 'HEALTH') }
+    finally {
         if ($reader) { $reader.Dispose() }
         if ($response) { $response.Dispose() }
     }
@@ -124,25 +152,38 @@ function Test-DemoLanding([string] $Url) {
     $response = $null
     $reader = $null
     try {
-        $request = [Net.HttpWebRequest]::Create($Url + '/')
-        $request.AllowAutoRedirect = $false
-        $request.Proxy = $null
-        $request.Timeout = 3500
-        $request.ReadWriteTimeout = 3500
+        $request = Get-DemoHttpRequest ($Url + '/')
         $response = $request.GetResponse()
-        if ([int] $response.StatusCode -ne 200 -or $response.ContentType -notlike 'text/html*') { return $false }
+        if ([int] $response.StatusCode -ne 200) { return "LANDING_HTTP_$([int] $response.StatusCode)" }
+        if ($response.ContentType -notlike 'text/html*') { return 'LANDING_CONTENT_TYPE' }
         $reader = New-Object IO.StreamReader ($response.GetResponseStream())
         $buffer = New-Object char[] 8192
         $read = $reader.ReadBlock($buffer, 0, 8192)
-        if ($read -le 0 -or $read -ge 8192) { return $false }
+        if ($read -le 0 -or $read -ge 8192) { return 'LANDING_BODY_SIZE' }
         $body = -join $buffer[0..($read - 1)]
-        return $body.Contains('action="/__mobile_demo/access"') -and $body.Contains('name="pin"')
-    } catch {
-        if ($_.Exception -is [Net.WebException] -and $_.Exception.Response) { $_.Exception.Response.Dispose() }
-        return $false
-    } finally {
+        if (-not $body.Contains('action="/__mobile_demo/access"') -or -not $body.Contains('name="pin"')) {
+            return 'LANDING_PIN_FORM_MISSING'
+        }
+        return 'OK'
+    } catch { return (Get-DemoHttpFailure $_ 'LANDING') }
+    finally {
         if ($reader) { $reader.Dispose() }
         if ($response) { $response.Dispose() }
+    }
+}
+
+function Read-TunnelStatus($Child, [hashtable] $State) {
+    $urlPattern = '^.*?\|\s+(https://[a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9])?\.trycloudflare\.com)\s+\|\s*$'
+    foreach ($line in (Read-DemoOutput $Child)) {
+        if ($line -cmatch $urlPattern) {
+            if ($State.Url -and $State.Url -cne $Matches[1]) { throw '[TUNNEL_MULTIPLE_URLS] Нэгээс олон түр URL ирсэн тул QR үүсгээгүй.' }
+            $State.Url = $Matches[1]
+        }
+        if ($line -match 'Registered tunnel connection') { $State.Registered = $true }
+        if ($line -match 'no such host|failed to look up|lookup .* on .*dial') { $State.Failure = 'EDGE_DNS' }
+        elseif ($line -match 'failed to dial a quic connection|handshake did not complete') { $State.Failure = 'EDGE_QUIC' }
+        elseif ($line -match 'dial tcp|Unable to establish connection with Cloudflare edge') { $State.Failure = 'EDGE_TCP' }
+        elseif ($line -match 'certificate|TLS handshake') { $State.Failure = 'EDGE_TLS' }
     }
 }
 
@@ -236,41 +277,45 @@ try {
     } until ($bound -or [DateTime]::UtcNow -ge $deadline)
     if (-not $bound) { throw 'Mobile Demo gateway өөрийн портыг нээж чадсангүй. Cloudflare эхлүүлээгүй.' }
 
-    $url = "http://127.0.0.1:$GatewayPort"
+    $loopback = "http://127.0.0.1:$GatewayPort"
+    $url = $loopback
+    $tunnelState = @{ Url = $null; Registered = $false; Failure = 'EDGE_UNKNOWN' }
     if (-not $LocalOnly) {
-        Write-Host 'Түр нийтийн HTTPS холбоос бэлтгэж байна. Зөвхөн сургалтын синтетик өгөгдөл ашиглана.'
-        # Quick Tunnel requires no account credentials or ~/.cloudflared/config.
-        # A dedicated explicit minimal config and isolated profile prevent reading existing accounts.
+        Write-Host "Түр нийтийн HTTPS холбоос бэлтгэж байна ($TunnelProtocol). Зөвхөн сургалтын синтетик өгөгдөл ашиглана."
+        # Explicit transport avoids waiting for a blocked QUIC/UDP path. Still encrypted to the edge.
         $config = Join-Path $session 'mobile-tunnel.yml'
         [IO.File]::WriteAllText($config, '{}')
-        $tunnel = Start-DemoProcess $cloudflared @('tunnel', '--no-autoupdate', '--config', $config, '--url', $url)
-        $url = $null
-        $deadline = [DateTime]::UtcNow.AddSeconds(60)
-        $urlPattern = '^.*?\|\s+(https://[a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9])?\.trycloudflare\.com)\s+\|\s*$'
+        $tunnel = Start-DemoProcess $cloudflared @('tunnel', '--no-autoupdate', '--config', $config, '--protocol', $TunnelProtocol, '--url', $loopback)
+        $deadline = [DateTime]::UtcNow.AddSeconds(75)
         do {
-            Assert-ChildAlive $tunnel 'Cloudflare Quick Tunnel'
+            Read-TunnelStatus $tunnel $tunnelState
+            if ($tunnel.Process.HasExited) {
+                throw "[TUNNEL_EXIT] Cloudflare зогслоо. Төлөв: $($tunnelState.Failure). QR үүсгээгүй."
+            }
             Assert-ChildAlive $gateway 'Mobile Demo gateway'
             [void] (Read-DemoOutput $gateway)
             Assert-ChildAlive $backend 'Mobile Demo API'
             [void] (Read-DemoOutput $backend)
-            foreach ($line in (Read-DemoOutput $tunnel)) {
-                if ($line -cmatch $urlPattern) {
-                    if ($url -and $url -cne $Matches[1]) { throw 'Нэгээс олон түр URL ирсэн тул QR үүсгээгүй.' }
-                    $url = $Matches[1]
-                }
-            }
-            if (-not $url) { Start-Sleep -Milliseconds 125 }
-        } until ($url -or [DateTime]::UtcNow -ge $deadline)
-        if (-not $url) { throw 'Баталгаажуулах боломжтой Quick Tunnel HTTPS URL ирсэнгүй. QR үүсгээгүй.' }
+            if (-not ($tunnelState.Url -and $tunnelState.Registered)) { Start-Sleep -Milliseconds 200 }
+        } until (($tunnelState.Url -and $tunnelState.Registered) -or [DateTime]::UtcNow -ge $deadline)
+        if (-not $tunnelState.Url) { throw "[TUNNEL_NO_URL] Cloudflare HTTPS хаяг олгоогүй. Төлөв: $($tunnelState.Failure). QR үүсгээгүй." }
+        if (-not $tunnelState.Registered) { throw "[TUNNEL_NOT_REGISTERED] Cloudflare хаяг олгосон ч edge холболт бүртгэгдээгүй. Төлөв: $($tunnelState.Failure). QR үүсгээгүй." }
+        $url = $tunnelState.Url
         $pendingOrigin = $originFile + '.pending'
         [IO.File]::WriteAllText($pendingOrigin, $url, [Text.Encoding]::ASCII)
         [IO.File]::Move($pendingOrigin, $originFile)
+        # Independently confirm gateway host/proto validation, ownership and backend health.
+        # This local probe is never sufficient to open the demo or create a QR.
+        $originStatus = Test-DemoReady $loopback $proof ([uri] $url).Host
+        if ($originStatus -cne 'OK') { throw "[GATEWAY_ORIGIN_$originStatus] Дотоод gateway/API шалгалт тэнцээгүй. QR үүсгээгүй." }
+        Write-Host 'Cloudflare edge бүртгэгдсэн. Нийтийн HTTPS-ийг шалгаж байна.'
     }
 
     # Windows PowerShell 5.1 may otherwise choose older TLS on some hosts.
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     $verified = $false
-    $deadline = [DateTime]::UtcNow.AddSeconds(45)
+    $probeStatus = 'NOT_CHECKED'
+    $deadline = [DateTime]::UtcNow.AddSeconds($(if ($LocalOnly) { 45 } else { 75 }))
     do {
         Assert-ChildAlive $gateway 'Mobile Demo gateway'
         Assert-ChildAlive $backend 'Mobile Demo API'
@@ -278,12 +323,14 @@ try {
         [void] (Read-DemoOutput $backend)
         if ($tunnel) {
             Assert-ChildAlive $tunnel 'Cloudflare Quick Tunnel'
-            [void] (Read-DemoOutput $tunnel)
+            Read-TunnelStatus $tunnel $tunnelState
         }
-        $verified = (Test-DemoReady $url $proof) -and (Test-DemoLanding $url)
+        $probeStatus = Test-DemoReady $url $proof
+        if ($probeStatus -ceq 'OK') { $probeStatus = Test-DemoLanding $url }
+        $verified = $probeStatus -ceq 'OK'
         if (-not $verified) { Start-Sleep -Milliseconds 500 }
     } until ($verified -or [DateTime]::UtcNow -ge $deadline)
-    if (-not $verified) { throw 'HTTPS/үйлчилгээ баталгаажаагүй. QR үүсгээгүй; түр процессуудыг хааж байна.' }
+    if (-not $verified) { throw "[VERIFY_$probeStatus] HTTPS/үйлчилгээ баталгаажаагүй. QR үүсгээгүй; түр процессуудыг хааж байна." }
 
     if ($tunnel) {
         $renderer = Start-DemoProcess $node @($qrWriter, ($url + '/'), $session)

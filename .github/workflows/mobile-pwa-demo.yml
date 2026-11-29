@@ -78,3 +78,19 @@ jobs:
           $dst = Join-Path $env:RUNNER_TEMP 'Mobile QA path with spaces'
           Expand-Archive -LiteralPath $zip -DestinationPath $dst
           .\scripts\mobile-demo\Test-MobileLauncher.Windows.ps1 -PackageRoot (Join-Path $dst 'SuvdDent_Mobile')
+      - name: Install pinned Cloudflare Quick Tunnel client
+        shell: powershell
+        run: |
+          $bin = Join-Path $env:RUNNER_TEMP 'mobile-tunnel-bin'
+          New-Item -ItemType Directory -Path $bin | Out-Null
+          $file = Join-Path $bin 'cloudflared.exe'
+          Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/cloudflare/cloudflared/releases/download/2026.11.2/cloudflared-windows-amd64.exe' -OutFile $file
+          if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ine '555b46c85582461d189cac30d14ad05480d612613801be9f110b8ce08c5b2113') { throw 'Cloudflare executable SHA mismatch.' }
+          $bin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - name: Verify temporary HTTPS and QR on native Windows
+        shell: powershell
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'Mobile QA path with spaces/SuvdDent_Mobile'
+          node --version
+          cloudflared --version
+          .\scripts\mobile-demo\Test-MobileTunnel.Windows.ps1 -PackageRoot $root
