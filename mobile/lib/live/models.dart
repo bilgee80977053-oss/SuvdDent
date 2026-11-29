@@ -9,6 +9,7 @@ class ApiSettings {
   });
   bool get isLive => baseUrl.isNotEmpty;
   bool get isAcademic => false;
+  bool get isFunctionalLocal => false;
   String? get error {
     final uri = Uri.tryParse(baseUrl);
     if (!isLive) return null;
