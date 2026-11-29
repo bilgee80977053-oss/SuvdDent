@@ -234,6 +234,7 @@ jobs:
           name: SuvdDent-functional-windows
           path: ${{ runner.temp }}/functional-release
       - name: Verify exact package, trusted localhost and real Chrome/Edge
+        timeout-minutes: 4
         shell: pwsh
         env:
           PYTHONUTF8: '1'
@@ -245,16 +246,27 @@ jobs:
           Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue
           $zip = Join-Path $env:RUNNER_TEMP 'functional-release/SuvdDent_Functional_Windows.zip'
           $ca = Join-Path $env:RUNNER_TEMP 'functional-ci-localhost.pem'
-          # Trust only this hosted runner's locally generated public development
-          # certificate. Do not waive browser or HttpClient TLS validation.
+          if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
+            throw 'This certificate trust step is only for an ephemeral GitHub-hosted job.'
+          }
+          # The ephemeral Windows runner trusts only its own freshly exported
+          # public localhost cert. Use certutil's machine store to avoid a
+          # CurrentUser root trust dialog in the non-interactive desktop.
+          Write-Host 'Exporting the runner-only localhost development certificate.'
           dotnet dev-certs https --export-path $ca --format PEM
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::CreateFromPem((Get-Content -LiteralPath $ca -Raw))
-          $store = [System.Security.Cryptography.X509Certificates.X509Store]::new('Root', 'CurrentUser')
-          $store.Open('ReadWrite')
-          $alreadyTrusted = $store.Certificates.Find('FindByThumbprint', $certificate.Thumbprint, $false).Count -gt 0
-          if (-not $alreadyTrusted) { $store.Add($certificate) }
+          $der = Join-Path $env:RUNNER_TEMP 'functional-ci-localhost.cer'
+          [IO.File]::WriteAllBytes($der, $certificate.RawData)
+          $rootCertificate = "Cert:\LocalMachine\Root\$($certificate.Thumbprint)"
+          $alreadyTrusted = Test-Path -LiteralPath $rootCertificate
           try {
+            if (-not $alreadyTrusted) {
+              certutil.exe -f -addstore Root $der
+              if ($LASTEXITCODE -ne 0) { throw 'Hosted runner could not trust its localhost certificate.' }
+            }
+            if (-not (Test-Path -LiteralPath $rootCertificate)) { throw 'Hosted runner trust was not installed.' }
+            Write-Host 'Local trust installed; entering the extracted-package/browser smoke.'
             $roots = @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:LOCALAPPDATA) | Where-Object { $_ }
             function Find-Browser([string]$relative) {
               foreach ($root in $roots) {
@@ -268,7 +280,8 @@ jobs:
             python backend/scripts/FunctionalPackageSmoke.py $zip $env:FUNCTIONAL_HEAD --ca-file $ca --browser "Chrome=$chrome" --browser "Edge=$edge"
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           } finally {
-            if (-not $alreadyTrusted) { $store.Remove($certificate) }
-            $store.Dispose()
+            if (-not $alreadyTrusted -and (Test-Path -LiteralPath $rootCertificate)) {
+              certutil.exe -f -delstore Root $certificate.Thumbprint
+            }
             $certificate.Dispose()
           }
