@@ -108,14 +108,19 @@ jobs:
           dotnet publish backend/DentalApi.SchoolFixture --configuration Release --output "$RUNNER_TEMP/academic-otp-api"
           python3 backend/scripts/AcademicRuntimeSmoke.py "$RUNNER_TEMP/academic-otp-api/DentalApi.SchoolFixture.dll"
       - name: Package and smoke-test the exact academic candidate
-        if: github.base_ref == 'dot/academic-otp-baseline'
+        if: github.base_ref == 'dot/academic-otp-baseline' || github.base_ref == 'dot/academic-registration-otp'
         shell: bash
         env:
           ACADEMIC_HEAD: ${{ github.event.pull_request.head.sha }}
           ACADEMIC_BASE: ${{ github.event.pull_request.base.sha }}
+          ACADEMIC_BASE_REF: ${{ github.base_ref }}
         run: |
           [[ "$ACADEMIC_HEAD" =~ ^[0-9a-f]{40}$ ]]
-          [[ "$ACADEMIC_BASE" == 5ed28efeb8a7618951f505368720d9e380221bc9 ]]
+          case "$ACADEMIC_BASE_REF:$ACADEMIC_BASE" in
+            dot/academic-otp-baseline:5ed28efeb8a7618951f505368720d9e380221bc9) ;;
+            dot/academic-registration-otp:deaaeda0ad85454c5146587e0d592275a643f8ba) ;;
+            *) echo 'The trusted academic base changed; review before packaging.' >&2; exit 1 ;;
+          esac
           [[ "$(git cat-file -p HEAD | sed -n 's/^parent //p' | paste -sd' ' -)" == "$ACADEMIC_BASE $ACADEMIC_HEAD" ]]
           mkdir -p "$RUNNER_TEMP/academic-release"
           python3 mobile/tool/academic_package/package-school-demo.py \
@@ -127,7 +132,7 @@ jobs:
             --output="$RUNNER_TEMP/academic-release/SuvdDent_Academic_Final_Source.zip" HEAD
           ( cd "$RUNNER_TEMP/academic-release" && sha256sum ./*.zip > SHA256SUMS.txt )
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: github.base_ref == 'dot/academic-otp-baseline'
+        if: github.base_ref == 'dot/academic-otp-baseline' || github.base_ref == 'dot/academic-registration-otp'
         with:
           name: SuvdDent-academic-final
           path: ${{ runner.temp }}/academic-release
@@ -136,7 +141,7 @@ jobs:
 
   academic-windows:
     name: Academic package Windows launcher
-    if: github.base_ref == 'dot/academic-otp-baseline'
+    if: github.base_ref == 'dot/academic-otp-baseline' || github.base_ref == 'dot/academic-registration-otp'
     needs: flutter
     runs-on: windows-latest
     timeout-minutes: 10
@@ -151,7 +156,7 @@ jobs:
         with:
           name: SuvdDent-academic-final
           path: ${{ runner.temp }}/academic-release
-      - name: Verify the extracted Windows launcher and loopback endpoints
+      - name: Verify the extracted Windows launcher, Chrome and Edge
         shell: pwsh
         env:
           ACADEMIC_HEAD: ${{ github.event.pull_request.head.sha }}
@@ -163,5 +168,16 @@ jobs:
           # PostgreSQL tools. Do not inspect the value or inherit it in the test.
           Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue
           $zip = Join-Path $env:RUNNER_TEMP 'academic-release/SuvdDent_Academic_Final_Windows.zip'
-          python backend/scripts/AcademicPackageSmoke.py $zip $env:ACADEMIC_HEAD
+          $roots = @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:LOCALAPPDATA) |
+            Where-Object { $_ }
+          function Find-Browser([string]$relative) {
+            foreach ($root in $roots) {
+              $candidate = Join-Path $root $relative
+              if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
+            }
+            throw "Required browser not found: $relative"
+          }
+          $chrome = Find-Browser 'Google/Chrome/Application/chrome.exe'
+          $edge = Find-Browser 'Microsoft/Edge/Application/msedge.exe'
+          python backend/scripts/AcademicPackageSmoke.py $zip $env:ACADEMIC_HEAD --browser "Chrome=$chrome" --browser "Edge=$edge"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

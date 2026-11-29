@@ -25,7 +25,14 @@ FIXTURE = ROOT / "fixture" / "DentalApi.SchoolFixture.dll"
 
 
 class LocalFiles(SimpleHTTPRequestHandler):
-    extensions_map = {**SimpleHTTPRequestHandler.extensions_map, ".wasm": "application/wasm"}
+    # Do not rely on host MIME tables: Windows can register .js as text/plain,
+    # which Chromium rejects when CanvasKit loads it as an ES module.
+    extensions_map = {
+        **SimpleHTTPRequestHandler.extensions_map,
+        ".js": "text/javascript",
+        ".mjs": "text/javascript",
+        ".wasm": "application/wasm",
+    }
 
     def list_directory(self, path):
         self.send_error(404)

@@ -15,6 +15,8 @@ import time
 import urllib.request
 import zipfile
 
+from academic_browser_probe import validate_browser
+
 
 def diagnostic(line):
     """Emit progress, safe launcher errors and exception types, never child payloads."""
@@ -68,11 +70,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("package", type=Path)
     parser.add_argument("revision")
+    parser.add_argument("--browser", action="append", default=[], metavar="NAME=PATH",
+                        help="Require an actual Chromium-family browser check; repeat for Chrome and Edge.")
     args = parser.parse_args()
     if not re.fullmatch("[0-9a-f]{40}", args.revision):
         raise SystemExit("Expected a full revision.")
     if any(key in os.environ for key in ("NEXORA_PG_TEST_CONNECTION", "PGPASSWORD")):
         raise SystemExit("PostgreSQL environment opt-in is forbidden.")
+    browsers = []
+    for browser in args.browser:
+        name, sep, path = browser.partition("=")
+        if not sep or not name or not Path(path).is_file():
+            parser.error("--browser must identify an installed browser executable as NAME=PATH.")
+        browsers.append((name, path))
     windows = os.name == "nt"
     with tempfile.TemporaryDirectory(prefix="suvddent-packaged-") as storage:
         parent = Path(storage).resolve()
@@ -116,15 +126,27 @@ def main():
                 for marker in diagnostics:
                     print(marker, flush=True)
             client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-            for url, marker in (
-                ("http://127.0.0.1:5018/health", b"Healthy"),
-                ("http://127.0.0.1:7357/", b"flutter_bootstrap.js"),
-                ("http://127.0.0.1:7357/canvaskit/canvaskit.wasm", b"\0asm"),
-            ):
+            expected = [
+                ("http://127.0.0.1:5018/health", b"Healthy", None),
+                ("http://127.0.0.1:7357/", b"flutter_bootstrap.js", "text/html"),
+                ("http://127.0.0.1:7357/flutter_bootstrap.js", None, "text/javascript"),
+                ("http://127.0.0.1:7357/main.dart.js", None, "text/javascript"),
+                ("http://127.0.0.1:7357/canvaskit/canvaskit.js", None, "text/javascript"),
+                ("http://127.0.0.1:7357/canvaskit/canvaskit.wasm", b"\0asm", "application/wasm"),
+                ("http://127.0.0.1:7357/canvaskit/chromium/canvaskit.js", None, "text/javascript"),
+                ("http://127.0.0.1:7357/canvaskit/chromium/canvaskit.wasm", b"\0asm", "application/wasm"),
+            ]
+            for url, marker, mime in expected:
                 with client.open(url, timeout=8) as response:
-                    if response.status != 200 or marker not in response.read(16_384):
+                    body = response.read(16_384)
+                    actual = response.headers.get_content_type()
+                    if response.status != 200 or not body or (marker is not None and marker not in body):
                         raise RuntimeError("Extracted service response did not match package expectations.")
-            print(f"Extracted academic package: launcher, health, Web entry and WebAssembly passed on {sys.platform}.")
+                    if mime is not None and actual != mime:
+                        raise RuntimeError(f"Unexpected Content-Type for {url}: {actual}, expected {mime}.")
+            print(f"Extracted academic package: launcher, health and Web/CanvasKit MIME passed on {sys.platform}.")
+            for name, path in browsers:
+                validate_browser(name, path)
         finally:
             if process.poll() is None:
                 if windows:

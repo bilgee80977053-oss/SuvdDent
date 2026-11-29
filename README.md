@@ -19,7 +19,8 @@
 
 [Монгол заавар, багшид үзүүлэх дараалал](ACADEMIC_DEMO.md) ·
 [Шалгуур ба баталгаа](ACADEMIC_READINESS.md) ·
-[Эх кодоос багцлах](mobile/tool/academic_package/README.md)
+[Эх кодоос багцлах](mobile/tool/academic_package/README.md) ·
+[Windows дээр бодит Gmail шалгах](GMAIL_VERIFICATION_WINDOWS.md)
 
 ## Багшид үзүүлэх гол урсгал
 

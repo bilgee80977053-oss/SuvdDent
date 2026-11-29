@@ -31,3 +31,14 @@ Before handing it over, launch the exact ZIP after extraction. Verify root page,
 synthetic authentication, intended booking workflow, mobile/desktop rendering,
 and no external resources. Local Linux build success is not Windows installation
 or Android APK validation.
+
+For a browser-level package check, pass the full executable path for each
+installed Chromium-family browser. The command first checks the extracted
+launcher and MIME types, then opens the real app and activates booking to
+confirm the login UI renders. A missing or failing requested browser fails the
+command; without `--browser` this is only an HTTP smoke.
+
+```powershell
+python backend/scripts/AcademicPackageSmoke.py $zip $revision `
+  --browser "Chrome=$chromeExe" --browser "Edge=$edgeExe"
+```

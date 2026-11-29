@@ -7,12 +7,18 @@ namespace DentalApi.Services;
 
 public class EmailService(IConfiguration config)
 {
+    private static bool IsConfiguredValue(string? value) =>
+        !string.IsNullOrWhiteSpace(value) &&
+        !value.StartsWith("SET_VIA_", StringComparison.OrdinalIgnoreCase);
+
     public virtual bool IsAvailable =>
-        !string.IsNullOrWhiteSpace(config["Email:Host"]) &&
+        config["Email:Host"] is { } host && IsConfiguredValue(host) &&
+        !host.EndsWith(".invalid", StringComparison.OrdinalIgnoreCase) &&
+        Uri.CheckHostName(host) != UriHostNameType.Unknown &&
         int.TryParse(config["Email:Port"], out var port) && port is > 0 and <= 65535 &&
-        !string.IsNullOrWhiteSpace(config["Email:From"]) &&
-        !string.IsNullOrWhiteSpace(config["Email:Username"]) &&
-        !string.IsNullOrWhiteSpace(config["Email:Password"]);
+        config["Email:From"] is { Length: > 0 } from && MailboxAddress.TryParse(from, out _) &&
+        IsConfiguredValue(config["Email:Username"]) &&
+        IsConfiguredValue(config["Email:Password"]);
 
     public virtual Task SendAsync(
         string toEmail,
@@ -38,6 +44,10 @@ public class EmailService(IConfiguration config)
     private async Task SendCoreAsync(string toEmail, string subject, MimeEntity body,
         string? messageId, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!IsAvailable)
+            throw new InvalidOperationException("SMTP delivery is unavailable or not configured.");
+
         var message = new MimeMessage();
 
         message.From.Add(
@@ -51,17 +61,18 @@ public class EmailService(IConfiguration config)
 
         message.Body = body;
 
+        var port = int.Parse(config["Email:Port"]!, System.Globalization.CultureInfo.InvariantCulture);
+        // Require the STARTTLS upgrade; never fall back to cleartext authentication.
+        await TransmitAsync(message, config["Email:Host"]!, port, SecureSocketOptions.StartTls,
+            config["Email:Username"]!, config["Email:Password"]!, cancellationToken);
+    }
+
+    protected virtual async Task TransmitAsync(MimeMessage message, string host, int port,
+        SecureSocketOptions security, string username, string password, CancellationToken cancellationToken)
+    {
         using var client = new SmtpClient { Timeout = 15000 };
-
-        await client.ConnectAsync(
-            config["Email:Host"]!,
-            int.Parse(config["Email:Port"]!),
-            SecureSocketOptions.StartTls, cancellationToken);
-
-        await client.AuthenticateAsync(
-            config["Email:Username"]!,
-            config["Email:Password"]!, cancellationToken);
-
+        await client.ConnectAsync(host, port, security, cancellationToken);
+        await client.AuthenticateAsync(username, password, cancellationToken);
         await client.SendAsync(message, cancellationToken);
         // SendAsync already received SMTP acceptance. A failed QUIT must not cause replay.
         try { await client.DisconnectAsync(true, cancellationToken); }

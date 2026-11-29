@@ -10,7 +10,47 @@ using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
 using Microsoft.AspNetCore.HttpOverrides;
 
-var builder = WebApplication.CreateBuilder(args);
+var emailSelfTest = args.Contains("--test-email", StringComparer.Ordinal);
+var builder = WebApplication.CreateBuilder(emailSelfTest
+    ? args.Where(argument => argument != "--test-email").ToArray()
+    : args);
+
+// An explicitly requested Development SMTP self-test does not listen, touch
+// a database, run migrations, seed accounts, or start the notification worker.
+if (emailSelfTest)
+{
+    if (!builder.Environment.IsDevelopment())
+    {
+        Console.Error.WriteLine("SMTP тестийг зөвхөн Development орчинд ажиллуулна.");
+        Environment.ExitCode = 1;
+        return;
+    }
+
+    var emailService = new EmailService(builder.Configuration);
+    var testEmail = builder.Configuration["Email:Username"];
+    if (!emailService.IsAvailable || string.IsNullOrWhiteSpace(testEmail))
+    {
+        Console.Error.WriteLine("SMTP тест: Амжилтгүй. Имэйлийн тохиргоо дутуу эсвэл буруу байна.");
+        Environment.ExitCode = 1;
+        return;
+    }
+
+    try
+    {
+        await emailService.SendAsync(testEmail, "SuvdDent SMTP тест",
+            "Энэ бол SuvdDent-ийн SMTP холболтын туршилт.");
+        Console.WriteLine("SMTP тест: Амжилттай. Сервер хүлээн авсан; ирсэн имэйлийн хавтсаа шалгана уу.");
+    }
+    catch (Exception ex)
+    {
+        // Provider text can include account/address diagnostics. Print only the exception type.
+        Console.Error.WriteLine($"SMTP төрөл: {ex.GetType().Name}");
+        Console.Error.WriteLine("SMTP тест: Амжилтгүй. Тохиргоо, сүлжээ болон нэвтрэх эрхээ шалгана уу.");
+        Environment.ExitCode = 1;
+    }
+
+    return;
+}
 
 // Controllers болон Swagger
 builder.Services.AddControllers();
@@ -290,45 +330,6 @@ app.UseAuthorization();
 
 app.MapControllers();
 app.MapHealthChecks("/health").AllowAnonymous();
-
-// Gmail SMTP туршилт
-if (app.Environment.IsDevelopment() &&
-    args.Contains("--test-email"))
-{
-    using var scope = app.Services.CreateScope();
-
-    var emailService = scope.ServiceProvider
-        .GetRequiredService<EmailService>();
-
-    var config = scope.ServiceProvider
-        .GetRequiredService<IConfiguration>();
-
-    var testEmail = config["Email:Username"];
-
-    if (string.IsNullOrWhiteSpace(testEmail))
-        throw new InvalidOperationException(
-            "Туршилтын имэйл тохируулаагүй байна.");
-
-    try
-    {
-        await emailService.SendAsync(
-            testEmail,
-            "Nexora Dental SMTP тест",
-            "Энэ бол Nexora Dental-ийн SMTP холболтын туршилт.");
-
-        Console.WriteLine("SMTP тест: Амжилттай");
-    }
-    catch (Exception ex)
-    {
-        Console.Error.WriteLine(
-            $"SMTP төрөл: {ex.GetType().Name}");
-
-        Console.Error.WriteLine(
-            $"SMTP тайлбар: {ex.Message}");
-    }
-
-    return;
-}
 
 app.Run();
 
