@@ -17,6 +17,15 @@ const settings = ApiSettings(
   baseUrl: 'https://development.invalid',
   clinicId: 7,
 );
+
+class _FunctionalBookingTestSettings extends ApiSettings {
+  const _FunctionalBookingTestSettings()
+    : super(baseUrl: 'https://localhost:7235', clinicId: 7);
+
+  @override
+  bool get isFunctionalLocal => true;
+}
+
 const authJson = {
   'token': 'synthetic-test-token',
   'userId': 9,
@@ -101,8 +110,9 @@ http.Response standard(http.Request request) {
 DentalApi makeApi(
   FutureOr<http.Response> Function(http.Request) handler, {
   Duration timeout = const Duration(seconds: 1),
+  ApiSettings apiSettings = settings,
 }) => DentalApi(
-  settings,
+  apiSettings,
   client: MockClient((r) async => handler(r)),
   timeout: timeout,
 );
@@ -867,94 +877,152 @@ void main() {
       );
     },
   );
-  testWidgets(
-    'LIVE eight-step login booking uses mocked API responses and paginated history',
-    (tester) async {
-      var bookings = 0;
-      final slotDates = <String>[];
-      final api = makeApi((r) {
-        if (r.url.path == '/api/appointments') bookings++;
-        if (r.url.path == '/api/appointments/slots') {
-          slotDates.add(r.url.queryParameters['date']!);
+  for (final functional in [false, true]) {
+    testWidgets(
+      functional
+          ? 'Functional booking exposes saved email consent before confirmation'
+          : 'LIVE eight-step login booking uses mocked API responses and paginated history',
+      (tester) async {
+        var bookings = 0, preferenceWrites = 0;
+        final currentSettings = functional
+            ? const _FunctionalBookingTestSettings()
+            : settings;
+        final slotDates = <String>[];
+        final api = makeApi((r) {
+          if (r.url.path == '/api/notification-preferences/me') {
+            expect(functional, isTrue);
+            expect(r.url.origin, 'https://localhost:7235');
+            expect(r.followRedirects, isFalse);
+            if (r.method == 'PUT') {
+              preferenceWrites++;
+              expect(jsonDecode(r.body), {
+                'emailEnabled': true,
+                'smsEnabled': true,
+              });
+            }
+            return response({
+              'emailEnabled': preferenceWrites > 0,
+              'smsEnabled': true,
+              'isEmailVerified': true,
+              'isPhoneVerified': false,
+            });
+          }
+          if (r.url.path == '/api/appointments') {
+            if (functional) expect(preferenceWrites, 1);
+            bookings++;
+          }
+          if (r.url.path == '/api/appointments/slots') {
+            slotDates.add(r.url.queryParameters['date']!);
+          }
+          return standard(r);
+        }, apiSettings: currentSettings);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: LivePatientFlow(settings: currentSettings, api: api),
+          ),
+        );
+        Future<void> press(String text) async {
+          final target = find.widgetWithText(FilledButton, text);
+          await tester.ensureVisible(target);
+          await tester.pumpAndSettle();
+          await tester.ensureVisible(target);
+          await tester.pumpAndSettle();
+          await tester.tap(target);
+          await tester.pumpAndSettle();
         }
-        return standard(r);
-      });
-      await tester.pumpWidget(
-        MaterialApp(
-          home: LivePatientFlow(settings: settings, api: api),
-        ),
-      );
-      Future<void> press(String text) async {
-        final target = find.widgetWithText(FilledButton, text);
-        await tester.ensureVisible(target);
-        await tester.pumpAndSettle();
-        await tester.ensureVisible(target);
-        await tester.pumpAndSettle();
-        await tester.tap(target);
-        await tester.pumpAndSettle();
-      }
 
-      await press('Цаг сонгох');
-      await tester.enterText(
-        find.byType(TextFormField).at(0),
-        'synthetic@example.invalid',
-      );
-      await tester.enterText(
-        find.byType(TextFormField).at(1),
-        'synthetic-password',
-      );
-      await press('Нэвтрэх');
-      await press('Миний профайлыг авах');
-      await press('Үйлчилгээ авах');
-      await tester.tap(find.text('Тест үйлчилгээ'));
-      await tester.pumpAndSettle();
-      // The Figma LIVE flow opens the service details before booking.
-      await tester.tap(find.text('Энэ үйлчилгээгээр цаг захиалах'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Тест эмч'));
-      await tester.pumpAndSettle();
-      await press('Огноо, цаг сонгох');
-      expect(slotDates, hasLength(1));
-      final alternate = find.widgetWithText(OutlinedButton, 'Өөр огноо сонгох');
-      await tester.ensureVisible(alternate);
-      await tester.pumpAndSettle();
-      expect(alternate.hitTestable(), findsOneWidget);
-      await tester.tap(alternate);
-      await tester.pumpAndSettle();
-      final picker = tester.widget<DropdownButtonFormField<DateTime>>(
-        find.byType(DropdownButtonFormField<DateTime>),
-      );
-      final alternateDay = BookingDateWindow.dates(
-        DateTime.now(),
-        'Asia/Ulaanbaatar',
-      ).firstWhere((date) => calendarDate(date) != slotDates.single);
-      picker.onChanged!(alternateDay);
-      await tester.pumpAndSettle();
-      await press('Сонгох');
-      expect(slotDates, hasLength(2));
-      expect(slotDates.last, calendarDate(alternateDay));
-      final slot = find.text('09:00');
-      await tester.ensureVisible(slot);
-      await tester.tap(slot);
-      await tester.pumpAndSettle();
-      expect(find.text('Улаанбаатарын цагаар'), findsOneWidget);
-      expect(find.text('30 минут'), findsOneWidget);
-      await press('Захиалгыг хянах');
-      expect(find.text('Захиалга амжилттай үүслээ.'), findsNothing);
-      await press('Захиалга баталгаажуулах');
-      expect(bookings, 1);
-      expect(find.text('Захиалга амжилттай үүслээ.'), findsOneWidget);
-      expect(find.text('Баталгаажсан захиалга'), findsOneWidget);
-      expect(find.text('Захиалгын дугаар: №41'), findsOneWidget);
-      await tester.tap(find.byTooltip('Миний захиалгууд'));
-      await tester.pumpAndSettle();
-      expect(find.text('Хуудас 1'), findsOneWidget);
-      expect(find.text('Баталгаажсан захиалга'), findsOneWidget);
-      expect(find.text('Захиалгын дугаар: №41'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox());
-    },
-  );
+        await press('Цаг сонгох');
+        await tester.enterText(
+          find.byType(TextFormField).at(0),
+          'synthetic@example.invalid',
+        );
+        await tester.enterText(
+          find.byType(TextFormField).at(1),
+          'synthetic-password',
+        );
+        await press('Нэвтрэх');
+        await press('Миний профайлыг авах');
+        await press('Үйлчилгээ авах');
+        await tester.tap(find.text('Тест үйлчилгээ'));
+        await tester.pumpAndSettle();
+        // The Figma LIVE flow opens the service details before booking.
+        await tester.tap(find.text('Энэ үйлчилгээгээр цаг захиалах'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Тест эмч'));
+        await tester.pumpAndSettle();
+        await press('Огноо, цаг сонгох');
+        expect(slotDates, hasLength(1));
+        final alternate = find.widgetWithText(
+          OutlinedButton,
+          'Өөр огноо сонгох',
+        );
+        await tester.ensureVisible(alternate);
+        await tester.pumpAndSettle();
+        expect(alternate.hitTestable(), findsOneWidget);
+        await tester.tap(alternate);
+        await tester.pumpAndSettle();
+        final picker = tester.widget<DropdownButtonFormField<DateTime>>(
+          find.byType(DropdownButtonFormField<DateTime>),
+        );
+        final alternateDay = BookingDateWindow.dates(
+          DateTime.now(),
+          'Asia/Ulaanbaatar',
+        ).firstWhere((date) => calendarDate(date) != slotDates.single);
+        picker.onChanged!(alternateDay);
+        await tester.pumpAndSettle();
+        await press('Сонгох');
+        expect(slotDates, hasLength(2));
+        expect(slotDates.last, calendarDate(alternateDay));
+        final slot = find.text('09:00');
+        await tester.ensureVisible(slot);
+        await tester.tap(slot);
+        await tester.pumpAndSettle();
+        expect(find.text('Улаанбаатарын цагаар'), findsOneWidget);
+        expect(find.text('30 минут'), findsOneWidget);
+        await press('Захиалгыг хянах');
+        expect(find.text('Захиалга амжилттай үүслээ.'), findsNothing);
+        final consent = find.widgetWithText(
+          OutlinedButton,
+          'Имэйл мэдэгдэл тохируулах',
+        );
+        if (functional) {
+          await tester.ensureVisible(consent);
+          await tester.pumpAndSettle();
+          await tester.tap(consent);
+          await tester.pumpAndSettle();
+          expect(find.byType(SwitchListTile), findsOneWidget);
+          expect(find.textContaining('SMS'), findsNothing);
+          expect(
+            tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
+            isFalse,
+          );
+          expect(bookings, 0);
+          expect(preferenceWrites, 0);
+          await tester.tap(find.byType(SwitchListTile));
+          await tester.pumpAndSettle();
+          await press('Тохиргоо хадгалах');
+          expect(preferenceWrites, 1);
+          expect(bookings, 0);
+          await tester.pageBack();
+          await tester.pumpAndSettle();
+        } else {
+          expect(consent, findsNothing);
+        }
+        await press('Захиалга баталгаажуулах');
+        expect(bookings, 1);
+        expect(find.text('Захиалга амжилттай үүслээ.'), findsOneWidget);
+        expect(find.text('Баталгаажсан захиалга'), findsOneWidget);
+        expect(find.text('Захиалгын дугаар: №41'), findsOneWidget);
+        await tester.tap(find.byTooltip('Миний захиалгууд'));
+        await tester.pumpAndSettle();
+        expect(find.text('Хуудас 1'), findsOneWidget);
+        expect(find.text('Баталгаажсан захиалга'), findsOneWidget);
+        expect(find.text('Захиалгын дугаар: №41'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
   testWidgets(
     'LIVE registration validates fields, waits for email code response and returns to login',
     (tester) async {

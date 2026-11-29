@@ -10,10 +10,30 @@ using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
 using Microsoft.AspNetCore.HttpOverrides;
 
+var functionalMode = FunctionalLocalOptions.Requested(args);
+try
+{
+    await StartAsync(args, functionalMode ? FunctionalLocalOptions.Parse(args) : null);
+}
+catch (FunctionalLocalFailure ex) when (functionalMode)
+{
+    Console.Error.WriteLine("SUVDDENT FUNCTIONAL STARTUP: " + ex.Message);
+    Environment.ExitCode = 1;
+}
+catch (Exception ex) when (functionalMode)
+{
+    Console.Error.WriteLine($"SUVDDENT FUNCTIONAL STARTUP FAILED ({ex.GetType().Name}). Check the localhost HTTPS certificate, port, and private data directory.");
+    Environment.ExitCode = 1;
+}
+
+static async Task StartAsync(string[] args, FunctionalLocalOptions? functional)
+{
+IDisposable? functionalLease = null;
 var emailSelfTest = args.Contains("--test-email", StringComparer.Ordinal);
-var builder = WebApplication.CreateBuilder(emailSelfTest
-    ? args.Where(argument => argument != "--test-email").ToArray()
-    : args);
+var builder = functional is null
+    ? WebApplication.CreateBuilder(emailSelfTest ? args.Where(argument => argument != "--test-email").ToArray() : args)
+    : FunctionalLocalHost.Build(functional, out functionalLease);
+using var localLease = functionalLease;
 
 // An explicitly requested Development SMTP self-test does not listen, touch
 // a database, run migrations, seed accounts, or start the notification worker.
@@ -288,7 +308,12 @@ if (!app.Environment.IsEnvironment("Testing"))
     using var scope = app.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 
-    if (DatabaseProviderSettings.Selected(app.Configuration) == DatabaseProviderSettings.PostgreSql)
+    if (functional is not null)
+    {
+        await db.Database.MigrateAsync();
+        await FunctionalLocalHost.InitializeAsync(db, app.Configuration, functional.DemoCatalog);
+    }
+    else if (DatabaseProviderSettings.Selected(app.Configuration) == DatabaseProviderSettings.PostgreSql)
     {
         await DatabaseProviderSettings.VerifyPostgreSqlSchemaAsync(db);
         app.Logger.LogInformation(
@@ -320,6 +345,8 @@ if (!app.Environment.IsDevelopment())
     app.UseHsts();
 
 app.UseHttpsRedirection();
+if (functional is not null)
+    FunctionalLocalHost.ConfigureMiddleware(app, functional.Port);
 
 app.UseRouting();
 app.UseCors("ConfiguredOrigins");
@@ -331,7 +358,10 @@ app.UseAuthorization();
 app.MapControllers();
 app.MapHealthChecks("/health").AllowAnonymous();
 
+if (functional is not null)
+    app.Lifetime.ApplicationStarted.Register(() => Console.WriteLine($"SUVDDENT FUNCTIONAL READY {functional.Port}"));
 app.Run();
+}
 
 // Exposes the entry point to WebApplicationFactory integration tests.
 public partial class Program { }

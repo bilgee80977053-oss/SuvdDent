@@ -1388,6 +1388,18 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
             ),
           ),
         ),
+        if (widget.settings.isFunctionalLocal && !flow.uncertainBooking) ...[
+          const SizedBox(height: 12),
+          const Text(
+            'Захиалгын баталгааг имэйлээр авах бол захиалахаасаа өмнө '
+            'имэйл мэдэгдлээ зөвшөөрч, тохиргоогоо хадгалаарай.',
+          ),
+          button(
+            'Имэйл мэдэгдэл тохируулах',
+            openNotificationSettings,
+            secondary: true,
+          ),
+        ],
         if (flow.uncertainBooking)
           const Text(
             'Өмнөх хүсэлтийн үр дүн тодорхойгүй. Ижил хүсэлтээр дахин шалгана уу.',

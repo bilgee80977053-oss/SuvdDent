@@ -82,7 +82,7 @@ class DentalApi {
           .replace(path: path, queryParameters: query);
       final request = http.Request(method, uri)
         ..headers['Accept'] = 'application/json';
-      if (privateResponse || registrationResponse) {
+      if (settings.isFunctionalLocal || privateResponse || registrationResponse) {
         request.followRedirects = false;
         request.headers['Cache-Control'] = 'no-store';
       }

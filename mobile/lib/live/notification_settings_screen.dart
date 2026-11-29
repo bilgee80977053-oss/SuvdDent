@@ -43,6 +43,7 @@ class _NotificationSettingsScreenState
         originalSession != null && flow.session == originalSession;
     final preferences = validSession ? flow.notificationPreferences : null;
     final editable = validSession && preferences != null && !flow.busy;
+    final functional = flow.api.settings.isFunctionalLocal;
     return Scaffold(
       appBar: AppBar(title: const Text('Мэдэгдлийн тохиргоо')),
       body: SafeArea(
@@ -58,8 +59,10 @@ class _NotificationSettingsScreenState
                   : Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        const Text(
-                          'Энэ эмнэлгийн мэдэгдэл авах зөвшөөрлөө сонгоно уу.',
+                        Text(
+                          functional
+                              ? 'Захиалга баталгаажих эсвэл цуцлагдахад имэйл мэдэгдэл авах эсэхээ сонгоно уу.'
+                              : 'Энэ эмнэлгийн мэдэгдэл авах зөвшөөрлөө сонгоно уу.',
                         ),
                         if (flow.busy) ...[
                           const LinearProgressIndicator(),
@@ -72,25 +75,32 @@ class _NotificationSettingsScreenState
                               ? (v) => flow.changeNotificationConsent(email: v)
                               : null,
                         ),
-                        SwitchListTile(
-                          title: const Text('SMS мэдэгдэл авах зөвшөөрөл'),
-                          value: preferences != null && flow.smsConsent,
-                          onChanged: editable
-                              ? (v) => flow.changeNotificationConsent(sms: v)
-                              : null,
-                        ),
+                        if (!functional)
+                          SwitchListTile(
+                            title: const Text('SMS мэдэгдэл авах зөвшөөрөл'),
+                            value: preferences != null && flow.smsConsent,
+                            onChanged: editable
+                                ? (v) => flow.changeNotificationConsent(sms: v)
+                                : null,
+                          ),
                         if (preferences != null && !preferences.isEmailVerified)
                           const Text(
                             'Имэйл баталгаажаагүй тул имэйл мэдэгдэл илгээгдэхгүй.',
                           ),
-                        if (preferences != null && !preferences.isPhoneVerified)
+                        if (!functional &&
+                            preferences != null &&
+                            !preferences.isPhoneVerified)
                           const Text(
                             'Утасны дугаар баталгаажаагүй тул SMS илгээгдэхгүй. Утас баталгаажуулах үйлдэл одоогоор аппад байхгүй.',
                           ),
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 16),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 16),
                           child: Text(
-                            'Зөвшөөрөл нь холбоо барих мэдээллийг баталгаажуулахгүй. Мэдэгдэл илгээхэд баталгаажсан хаяг, дугаар болон ажиллаж буй илгээх үйлчилгээ шаардлагатай.',
+                            functional
+                                ? 'Зөвшөөрөл нь таны имэйл хаягийг баталгаажуулахгүй. '
+                                      'Захиалга хийхээс өмнө хадгална уу. '
+                                      'Мэдэгдэл илгээхэд баталгаажсан имэйл болон ажиллаж буй имэйл үйлчилгээ шаардлагатай.'
+                                : 'Зөвшөөрөл нь холбоо барих мэдээллийг баталгаажуулахгүй. Мэдэгдэл илгээхэд баталгаажсан хаяг, дугаар болон ажиллаж буй илгээх үйлчилгээ шаардлагатай.',
                           ),
                         ),
                         if (flow.notice != null)

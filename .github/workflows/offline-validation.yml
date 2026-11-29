@@ -139,6 +139,38 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Build separate functional Windows candidate
+        if: github.base_ref == 'dot/gmail-verification'
+        shell: bash
+        env:
+          FUNCTIONAL_HEAD: ${{ github.event.pull_request.head.sha }}
+          FUNCTIONAL_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [[ -v NEXORA_PG_TEST_CONNECTION || -v PGPASSWORD ]]; then
+            echo 'Live database inputs are forbidden for this package.' >&2
+            exit 1
+          fi
+          [[ "$FUNCTIONAL_HEAD" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$FUNCTIONAL_BASE" == 2cee02d48419d332d4f4eb1974e38e0a322d3973 ]]
+          [[ "$(git cat-file -p HEAD | sed -n 's/^parent //p' | paste -sd' ' -)" == "$FUNCTIONAL_BASE $FUNCTIONAL_HEAD" ]]
+          ( cd mobile && flutter build web --release --no-pub --no-web-resources-cdn --no-wasm-dry-run --pwa-strategy none -O2 -t lib/functional_main.dart )
+          dotnet publish backend/DentalApi/DentalApi.csproj --configuration Release --no-self-contained -p:UseAppHost=false --output "$RUNNER_TEMP/functional-api"
+          dotnet publish mobile/tool/functional_package/SuvdDent.FunctionalLauncher.csproj --configuration Release --no-self-contained -p:UseAppHost=false --output "$RUNNER_TEMP/functional-launcher"
+          mkdir -p "$RUNNER_TEMP/functional-release"
+          python3 mobile/tool/functional_package/package-functional-windows.py \
+            --web mobile/build/web --runtime "$RUNNER_TEMP/functional-api" --launcher-runtime "$RUNNER_TEMP/functional-launcher" \
+            --revision "$FUNCTIONAL_HEAD" --out "$RUNNER_TEMP/functional-release/SuvdDent_Functional_Windows.zip"
+          git archive --format=zip --prefix=SuvdDent_Functional_Source/ \
+            --output="$RUNNER_TEMP/functional-release/SuvdDent_Functional_Source.zip" HEAD
+          ( cd "$RUNNER_TEMP/functional-release" && sha256sum ./*.zip > SHA256SUMS.txt )
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: github.base_ref == 'dot/gmail-verification'
+        with:
+          name: SuvdDent-functional-windows
+          path: ${{ runner.temp }}/functional-release
+          if-no-files-found: error
+          retention-days: 14
+
   academic-windows:
     name: Academic package Windows launcher
     if: github.base_ref == 'dot/academic-otp-baseline' || github.base_ref == 'dot/academic-registration-otp'
@@ -182,3 +214,61 @@ jobs:
           $edge = Find-Browser 'Microsoft/Edge/Application/msedge.exe'
           python backend/scripts/AcademicPackageSmoke.py $zip $env:ACADEMIC_HEAD --browser "Chrome=$chrome" --browser "Edge=$edge"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+
+  functional-windows:
+    name: Functional Windows HTTPS package and browser check
+    if: github.base_ref == 'dot/gmail-verification'
+    needs: flutter
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.402'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: SuvdDent-functional-windows
+          path: ${{ runner.temp }}/functional-release
+      - name: Verify exact package, trusted localhost and real Chrome/Edge
+        shell: pwsh
+        env:
+          PYTHONUTF8: '1'
+          FUNCTIONAL_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if (Test-Path Env:NEXORA_PG_TEST_CONNECTION) {
+            throw 'Live database opt-in is forbidden.'
+          }
+          Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue
+          $zip = Join-Path $env:RUNNER_TEMP 'functional-release/SuvdDent_Functional_Windows.zip'
+          $ca = Join-Path $env:RUNNER_TEMP 'functional-ci-localhost.pem'
+          # Trust only this hosted runner's locally generated public development
+          # certificate. Do not waive browser or HttpClient TLS validation.
+          dotnet dev-certs https --export-path $ca --format PEM
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::CreateFromPem((Get-Content -LiteralPath $ca -Raw))
+          $store = [System.Security.Cryptography.X509Certificates.X509Store]::new('Root', 'CurrentUser')
+          $store.Open('ReadWrite')
+          $alreadyTrusted = $store.Certificates.Find('FindByThumbprint', $certificate.Thumbprint, $false).Count -gt 0
+          if (-not $alreadyTrusted) { $store.Add($certificate) }
+          try {
+            $roots = @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:LOCALAPPDATA) | Where-Object { $_ }
+            function Find-Browser([string]$relative) {
+              foreach ($root in $roots) {
+                $candidate = Join-Path $root $relative
+                if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
+              }
+              throw "Required browser not found: $relative"
+            }
+            $chrome = Find-Browser 'Google/Chrome/Application/chrome.exe'
+            $edge = Find-Browser 'Microsoft/Edge/Application/msedge.exe'
+            python backend/scripts/FunctionalPackageSmoke.py $zip $env:FUNCTIONAL_HEAD --ca-file $ca --browser "Chrome=$chrome" --browser "Edge=$edge"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            if (-not $alreadyTrusted) { $store.Remove($certificate) }
+            $store.Dispose()
+            $certificate.Dispose()
+          }
