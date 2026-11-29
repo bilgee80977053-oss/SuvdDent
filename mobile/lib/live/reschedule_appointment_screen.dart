@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../app/clinical_widgets.dart';
+
 import 'live_flow_controller.dart';
 import 'live_presentation.dart';
 
@@ -26,6 +28,35 @@ class RescheduleAppointmentScreen extends StatelessWidget {
         canPop: !active || !flow.busy,
         child: Scaffold(
           appBar: AppBar(title: const Text('Захиалгын цаг шилжүүлэх')),
+          bottomNavigationBar: active && replacement == null
+              ? SafeArea(
+                  top: false,
+                  minimum: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                  child: Align(
+                    alignment: Alignment.bottomCenter,
+                    heightFactor: 1,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 720),
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: MidnightPress(
+                          enabled: !flow.busy && selection != null,
+                          child: FilledButton(
+                            onPressed: flow.busy || selection == null
+                                ? null
+                                : flow.submitReschedule,
+                            child: Text(
+                              draft.uncertain
+                                  ? 'Ижил хүсэлтээр дахин шалгах'
+                                  : 'Шинэ цаг баталгаажуулах',
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                )
+              : null,
           body: !active
               ? const Center(child: Text('Дахин нэвтэрнэ үү.'))
               : SafeArea(
@@ -137,16 +168,6 @@ class RescheduleAppointmentScreen extends StatelessWidget {
                                   timeZoneId: availability.timeZoneId,
                                 ),
                             ],
-                            FilledButton(
-                              onPressed: flow.busy || selection == null
-                                  ? null
-                                  : flow.submitReschedule,
-                              child: Text(
-                                draft.uncertain
-                                    ? 'Ижил хүсэлтээр дахин шалгах'
-                                    : 'Шинэ цаг баталгаажуулах',
-                              ),
-                            ),
                           ],
                         ],
                       ),
