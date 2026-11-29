@@ -7,8 +7,10 @@ import 'package:nexora_dental_mobile/functional_main.dart';
 import 'package:nexora_dental_mobile/live/appointment_detail_screen.dart';
 import 'package:nexora_dental_mobile/live/live_flow_controller.dart';
 import 'package:nexora_dental_mobile/live/live_patient_flow.dart';
+import 'package:nexora_dental_mobile/live/payment_estimate_screen.dart';
 
 import 'live_api_test.dart' as fixture;
+import 'payment_estimate_boundary_test.dart' as estimates;
 
 void main() {
   final settings = FunctionalLocalApiSettings.fromBrowserUri(
@@ -186,6 +188,130 @@ void main() {
     expect(find.text('Захиалгын мэдээлэл харах боломжгүй.'), findsOneWidget);
     expect(find.text('Дотоод өгөгдөл'), findsNothing);
     expect(find.text('Дахин оролдох'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    flow.dispose();
+  });
+  testWidgets('payment Back restores fresh detail and retains nested choices', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    var detailReads = 0, estimateReads = 0, writes = 0;
+    final api = fixture.makeApi((request) {
+      if (request.url.path == '/api/appointments/41') {
+        detailReads++;
+        return fixture.response(updated);
+      }
+      if (request.url.path == '/api/appointments/41/payment-estimate') {
+        estimateReads++;
+        expect(request.method, 'GET');
+        expect(request.headers['authorization'], 'Bearer synthetic-test-token');
+        expect(request.headers['cache-control'], 'no-store');
+        return fixture.response(
+          estimates.quote(service: fixture.appointmentJson['serviceId'] as int),
+        );
+      }
+      if (request.method != 'GET' && request.url.path != '/api/Auth/login') {
+        writes++;
+      }
+      return functional(request);
+    }, apiSettings: settings);
+    final flow = LiveFlowController(api);
+    await flow.login('synthetic@example.invalid', 'synthetic-password');
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: const TextScaler.linear(2)),
+          child: child!,
+        ),
+        home: AppointmentDetailScreen(flow: flow, appointmentId: 41),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    Future<void> scrollTap(String text) async {
+      final textFinder = find.text(text);
+      await tester.scrollUntilVisible(
+        textFinder,
+        240,
+        scrollable: find.byType(Scrollable).first,
+        maxScrolls: 40,
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(textFinder);
+      await tester.pumpAndSettle();
+      await tester.tap(textFinder);
+      await tester.pumpAndSettle();
+    }
+
+    await scrollTap('Төлбөр / үнийн мэдээлэл');
+    expect(find.byTooltip('Буцах'), findsOneWidget);
+    expect(estimateReads, 1);
+    expect(find.text('Төлбөрийн дэлгэрэнгүй'), findsOneWidget);
+    await scrollTap('Банкны карт / POS');
+    await scrollTap('Сонгосон аргын мэдээлэл');
+    expect(find.text('ЗӨВХӨН МЭДЭЭЛЭЛ'), findsOneWidget);
+    expect(find.text('Банкны карт / POS'), findsOneWidget);
+    await tester.tap(find.byTooltip('Буцах'));
+    await tester.pumpAndSettle();
+    expect(estimateReads, 1);
+    // Reopening the method info reads the in-screen selection, not a default.
+    await scrollTap('Сонгосон аргын мэдээлэл');
+    expect(find.text('Банкны карт / POS'), findsOneWidget);
+    await tester.tap(find.byTooltip('Буцах'));
+    await tester.pumpAndSettle();
+    await scrollTap('Баримтын мэдээлэл');
+    expect(find.text('ЗӨВХӨН МЭДЭЭЛЭЛ'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(estimateReads, 1);
+    await tester.tap(find.byTooltip('Буцах'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AppointmentDetailScreen), findsOneWidget);
+    expect(find.text('Шинэчилсэн тест үйлчилгээ'), findsOneWidget);
+    expect(find.text('Цуцалсан захиалга'), findsOneWidget);
+    expect(detailReads, 1);
+    expect(writes, 0);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    flow.dispose();
+  });
+
+  testWidgets('revoked session hides and discards a pending payment estimate', (
+    tester,
+  ) async {
+    final pending = Completer<http.Response>();
+    final api = fixture.makeApi((request) {
+      if (request.url.path == '/api/appointments/41/payment-estimate') {
+        return pending.future;
+      }
+      return functional(request);
+    }, apiSettings: settings);
+    final flow = LiveFlowController(api);
+    await flow.login('synthetic@example.invalid', 'synthetic-password');
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PaymentEstimateScreen(
+          api: api,
+          appointment: estimates.appointment(41, 5),
+          sessionFlow: flow,
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    flow.logout();
+    pending.complete(estimates.jsonReply(estimates.quote()));
+    await tester.pumpAndSettle();
+    expect(find.text('Synthetic treatment 41'), findsNothing);
+    expect(
+      find.text('Үнийн мэдээлэл харах боломжгүй. Дахин нэвтэрнэ үү.'),
+      findsOneWidget,
+    );
+    expect(find.byTooltip('Буцах'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     flow.dispose();
   });

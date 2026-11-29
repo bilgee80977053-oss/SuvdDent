@@ -192,4 +192,56 @@ void main() {
       expect(calls, ['GET /api/appointments/41/payment-estimate']);
     },
   );
+
+  testWidgets('visible Back works before and after a failed estimate read', (
+    tester,
+  ) async {
+    final waiting = Completer<http.Response>();
+    var requests = 0;
+    final api = (await tester.runAsync(
+      () => patient((_) {
+        requests++;
+        return requests == 1
+            ? waiting.future
+            : http.Response('private failure', 503);
+      }),
+    ))!;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () => Navigator.of(context).push<void>(
+                MaterialPageRoute<void>(
+                  builder: (_) => PaymentEstimateScreen(
+                    api: api,
+                    appointment: appointment(41, 5),
+                  ),
+                ),
+              ),
+              child: const Text('Origin'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Origin'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 330));
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    await tester.tap(find.byTooltip('Буцах'));
+    waiting.complete(jsonReply(quote()));
+    await tester.pumpAndSettle();
+    expect(find.text('Origin'), findsOneWidget);
+    expect(find.text('Synthetic treatment 41'), findsNothing);
+
+    await tester.tap(find.text('Origin'));
+    await tester.pumpAndSettle();
+    expect(find.text('Дахин оролдох'), findsOneWidget);
+    expect(find.text('private failure'), findsNothing);
+    await tester.tap(find.byTooltip('Буцах'));
+    await tester.pumpAndSettle();
+    expect(find.text('Origin'), findsOneWidget);
+    expect(requests, 2);
+  });
 }

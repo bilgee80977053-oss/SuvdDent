@@ -1,12 +1,13 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import 'app_theme.dart';
+import 'midnight_motion.dart';
 
-Duration clinicalMotion(BuildContext context, [int milliseconds = 180]) =>
-    MediaQuery.disableAnimationsOf(context) ||
-        MediaQuery.accessibleNavigationOf(context)
-    ? Duration.zero
-    : Duration(milliseconds: milliseconds);
+Duration clinicalMotion(
+  BuildContext context, [
+  int milliseconds = MidnightMotion.selection,
+]) => MidnightMotion.duration(context, milliseconds);
 
 class _ClinicMark extends StatelessWidget {
   const _ClinicMark();
@@ -394,7 +395,10 @@ class ClinicalChoiceCard extends StatelessWidget {
                   SizedBox(
                     width: 22,
                     child: AnimatedSwitcher(
-                      duration: clinicalMotion(context, 140),
+                      duration: clinicalMotion(
+                        context,
+                        MidnightMotion.selection,
+                      ),
                       child: Icon(
                         selected
                             ? Icons.check_circle_rounded
@@ -453,68 +457,115 @@ class ClinicalCalendarPicker extends StatelessWidget {
               style: Theme.of(context).textTheme.titleMedium,
             ),
             const SizedBox(height: 18),
-            Row(
-              children: [
-                for (final label in _weekdays)
-                  Expanded(
-                    child: Center(
-                      child: Text(
-                        label,
-                        style: TextStyle(
-                          color: MidnightColors.mutedOf(context),
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                const spacing = 5.0;
+                final midnight = MidnightColors.active(context);
+                final columns = midnight
+                    ? ((constraints.maxWidth + spacing) / (48 + spacing))
+                          .floor()
+                          .clamp(1, 7)
+                    : 7;
+                final compact = columns < 7;
+                final scaledLine = MediaQuery.textScalerOf(context).scale(14);
+                return Column(
+                  children: [
+                    if (!compact) ...[
+                      Row(
+                        children: [
+                          for (final label in _weekdays)
+                            Expanded(
+                              child: Center(
+                                child: Text(
+                                  label,
+                                  style: TextStyle(
+                                    color: MidnightColors.mutedOf(context),
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            GridView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: 14,
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 7,
-                mainAxisSpacing: 8,
-                crossAxisSpacing: 5,
-                childAspectRatio: 1,
-              ),
-              itemBuilder: (context, index) {
-                final date = monday.add(Duration(days: index));
-                final selectable =
-                    enabled && !date.isBefore(today) && !date.isAfter(last);
-                final isSelected = date == selected;
-                return Semantics(
-                  selected: isSelected,
-                  button: true,
-                  label: '${date.year}-${date.month}-${date.day}',
-                  child: Material(
-                    color: isSelected
-                        ? MidnightColors.solidOf(context)
-                        : MidnightColors.panelOf(context),
-                    borderRadius: BorderRadius.circular(11),
-                    child: InkWell(
-                      onTap: selectable ? () => onSelected(date) : null,
-                      borderRadius: BorderRadius.circular(11),
-                      child: Center(
-                        child: Text(
-                          '${date.day}',
-                          style: TextStyle(
-                            fontWeight: isSelected
-                                ? FontWeight.w800
-                                : FontWeight.w500,
+                      const SizedBox(height: 8),
+                    ],
+                    GridView.builder(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      itemCount: 14,
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: columns,
+                        mainAxisSpacing: 8,
+                        crossAxisSpacing: spacing,
+                        mainAxisExtent: midnight
+                            ? (compact ? scaledLine * 2.2 + 8 : scaledLine + 8)
+                                  .clamp(48.0, double.infinity)
+                            : null,
+                      ),
+                      itemBuilder: (context, index) {
+                        final date = monday.add(Duration(days: index));
+                        final selectable =
+                            enabled &&
+                            !date.isBefore(today) &&
+                            !date.isAfter(last);
+                        final isSelected = date == selected;
+                        final color = isSelected
+                            ? MidnightColors.onSolidOf(context)
+                            : selectable
+                            ? MidnightColors.textOf(context)
+                            : MidnightColors.mutedOf(context);
+                        return Semantics(
+                          selected: isSelected,
+                          enabled: selectable,
+                          label:
+                              '${date.year} оны ${date.month}-р сарын ${date.day}',
+                          child: Material(
                             color: isSelected
-                                ? MidnightColors.onSolidOf(context)
-                                : selectable
-                                ? MidnightColors.textOf(context)
-                                : MidnightColors.mutedOf(context),
+                                ? MidnightColors.solidOf(context)
+                                : MidnightColors.panelOf(context),
+                            borderRadius: BorderRadius.circular(11),
+                            child: MidnightPress(
+                              enabled: selectable,
+                              child: InkWell(
+                                onTap: selectable
+                                    ? () => onSelected(date)
+                                    : null,
+                                borderRadius: BorderRadius.circular(11),
+                                child: Center(
+                                  child: ExcludeSemantics(
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        if (compact)
+                                          Text(
+                                            _weekdays[index % 7],
+                                            style: TextStyle(
+                                              color: color,
+                                              fontSize: 11,
+                                            ),
+                                          ),
+                                        Text(
+                                          '${date.day}',
+                                          style: TextStyle(
+                                            color: color,
+                                            fontSize: midnight ? 14 : null,
+                                            fontWeight: isSelected
+                                                ? FontWeight.w800
+                                                : FontWeight.w500,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
+                        );
+                      },
                     ),
-                  ),
+                  ],
                 );
               },
             ),
@@ -668,8 +719,11 @@ class ClinicalNavigation extends StatelessWidget {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             AnimatedContainer(
-                              duration: clinicalMotion(context),
-                              curve: Curves.easeOut,
+                              duration: clinicalMotion(
+                                context,
+                                MidnightMotion.tab,
+                              ),
+                              curve: MidnightMotion.curve,
                               padding: const EdgeInsets.symmetric(
                                 vertical: 4,
                                 horizontal: 12,
@@ -724,10 +778,15 @@ class ClinicalNavigation extends StatelessWidget {
 /// Visual press feedback only: the caller's real InkWell/button owns focus,
 /// semantics and its single action. A pointer cancel restores the resting state.
 class MidnightPress extends StatefulWidget {
-  const MidnightPress({super.key, required this.child, this.enabled = true});
+  const MidnightPress({
+    super.key,
+    required this.child,
+    this.enabled = true,
+    this.onlyMidnight = true,
+  });
 
   final Widget child;
-  final bool enabled;
+  final bool enabled, onlyMidnight;
 
   @override
   State<MidnightPress> createState() => _MidnightPressState();
@@ -737,21 +796,42 @@ class _MidnightPressState extends State<MidnightPress> {
   final Set<int> _pressed = {};
 
   @override
+  void didUpdateWidget(covariant MidnightPress oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.enabled) _pressed.clear();
+  }
+
+  void _release(PointerEvent event) {
+    if (_pressed.remove(event.pointer)) setState(() {});
+  }
+
+  @override
   Widget build(BuildContext context) {
-    if (!widget.enabled ||
-        !MidnightColors.active(context) ||
+    if ((widget.onlyMidnight && !MidnightColors.active(context)) ||
         clinicalMotion(context) == Duration.zero) {
+      _pressed.clear();
       return widget.child;
     }
     return Listener(
-      onPointerDown: (event) => setState(() => _pressed.add(event.pointer)),
-      onPointerUp: (event) => setState(() => _pressed.remove(event.pointer)),
-      onPointerCancel: (event) =>
-          setState(() => _pressed.remove(event.pointer)),
+      onPointerDown: (event) {
+        if (widget.enabled &&
+            clinicalMotion(context) != Duration.zero &&
+            event.buttons & kPrimaryButton != 0 &&
+            _pressed.add(event.pointer)) {
+          setState(() {});
+        }
+      },
+      onPointerUp: _release,
+      onPointerCancel: _release,
       child: AnimatedScale(
-        scale: _pressed.isNotEmpty ? .98 : 1,
-        duration: clinicalMotion(context, _pressed.isNotEmpty ? 90 : 135),
-        curve: Curves.easeOutCubic,
+        scale: _pressed.isNotEmpty && clinicalMotion(context) != Duration.zero
+            ? .98
+            : 1,
+        duration: clinicalMotion(
+          context,
+          _pressed.isNotEmpty ? MidnightMotion.press : MidnightMotion.release,
+        ),
+        curve: MidnightMotion.curve,
         child: widget.child,
       ),
     );

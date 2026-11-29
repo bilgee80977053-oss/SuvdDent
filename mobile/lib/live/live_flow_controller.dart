@@ -363,10 +363,11 @@ class LiveFlowController extends ChangeNotifier {
     notice = 'Профайлын мэдээлэл хадгалагдлаа.';
   });
 
-  Future<void> loadServices() => run((current) async {
+  Future<void> loadServices({bool advance = true}) => run((current) async {
     final result = await api.services();
     if (!current()) return;
     services = result;
+    if (!advance) return;
     step = 4;
     if (!services.any((s) => s.id == service?.id)) {
       service = null;

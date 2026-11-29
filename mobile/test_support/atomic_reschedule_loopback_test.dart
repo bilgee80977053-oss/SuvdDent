@@ -182,7 +182,8 @@ void main() {
       final dateCell = find.byWidgetPredicate(
         (widget) =>
             widget is Semantics &&
-            widget.properties.label == '${date.year}-${date.month}-${date.day}',
+            widget.properties.label ==
+                '${date.year} оны ${date.month}-р сарын ${date.day}',
       );
       // The first real availability load temporarily disables the day cells.
       // Wait for the actual hit target before testing the automatic date load.

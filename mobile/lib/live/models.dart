@@ -193,6 +193,31 @@ class AppointmentPage {
           .toList();
 }
 
+enum AppointmentNoticeKind { confirmed, rescheduled, cancelled }
+
+class AppointmentNotice {
+  final int appointmentId;
+  final AppointmentNoticeKind kind;
+  final DateTime appointmentStartUtc;
+  final String clinicTimeZoneId;
+
+  AppointmentNotice.fromJson(Json j)
+    : appointmentId = number(j, 'appointmentId'),
+      kind = switch (text(j, 'kind')) {
+        'Confirmed' => AppointmentNoticeKind.confirmed,
+        'Rescheduled' => AppointmentNoticeKind.rescheduled,
+        'Cancelled' => AppointmentNoticeKind.cancelled,
+        _ => throw const FormatException(),
+      },
+      appointmentStartUtc = instant(j, 'appointmentStartUtc'),
+      clinicTimeZoneId = text(j, 'clinicTimeZoneId') {
+    if (appointmentId <= 0 ||
+        !RegExp(r'^[A-Za-z0-9_+/-]{1,80}$').hasMatch(clinicTimeZoneId)) {
+      throw const FormatException();
+    }
+  }
+}
+
 class NotificationPreferences {
   final bool emailEnabled, smsEnabled, isEmailVerified, isPhoneVerified;
   NotificationPreferences.fromJson(Json j)

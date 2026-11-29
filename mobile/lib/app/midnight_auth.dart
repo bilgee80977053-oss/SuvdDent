@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import 'clinical_widgets.dart' show clinicalMotion;
+import 'clinical_widgets.dart' show MidnightPress;
 
 const midnightToothAsset = 'assets/images/midnight-tooth.webp';
 
@@ -402,50 +402,9 @@ class _ToothArtwork extends StatelessWidget {
   );
 }
 
-/// Keeps the underlying Material button, its keyboard behavior and semantics.
-/// A pointer cancel (scroll or gesture takeover) does not leave a pressed state.
-class MidnightPressFeedback extends StatefulWidget {
-  final Widget child;
-  final bool enabled;
-  const MidnightPressFeedback({
-    super.key,
-    required this.child,
-    this.enabled = true,
-  });
-
-  @override
-  State<MidnightPressFeedback> createState() => _MidnightPressFeedbackState();
-}
-
-class _MidnightPressFeedbackState extends State<MidnightPressFeedback> {
-  final Set<int> _pointers = {};
-
-  @override
-  void didUpdateWidget(covariant MidnightPressFeedback oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (!widget.enabled) _pointers.clear();
-  }
-
-  void _release(PointerEvent event) {
-    if (_pointers.remove(event.pointer)) setState(() {});
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final duration = clinicalMotion(context, 130);
-    if (duration == Duration.zero) return widget.child;
-    return Listener(
-      onPointerDown: (event) {
-        if (widget.enabled && _pointers.add(event.pointer)) setState(() {});
-      },
-      onPointerUp: _release,
-      onPointerCancel: _release,
-      child: AnimatedScale(
-        scale: _pointers.isNotEmpty && widget.enabled ? .984 : 1,
-        duration: duration,
-        curve: Curves.easeOutCubic,
-        child: widget.child,
-      ),
-    );
-  }
+/// Authentication and booking use the same visual press feedback, while
+/// preserving the original native button's focus, action and semantics.
+class MidnightPressFeedback extends MidnightPress {
+  const MidnightPressFeedback({super.key, required super.child, super.enabled})
+    : super(onlyMidnight: false);
 }

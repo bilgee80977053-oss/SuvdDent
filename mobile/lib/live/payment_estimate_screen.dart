@@ -5,6 +5,7 @@ import '../app/app_theme.dart';
 import '../app/clinical_widgets.dart';
 import 'clinical_service_details.dart';
 import 'dental_api.dart';
+import 'live_flow_controller.dart';
 import 'models.dart';
 
 /// The screen never charges a card, fabricates a QR or issues a paid receipt.
@@ -15,18 +16,27 @@ class PaymentEstimateScreen extends StatefulWidget {
     required this.api,
     required this.appointment,
     this.allowEstimateEmail = true,
+    this.sessionFlow,
   });
 
   final DentalApi api;
   final Appointment appointment;
   final bool allowEstimateEmail;
+  final LiveFlowController? sessionFlow;
 
   @override
   State<PaymentEstimateScreen> createState() => _PaymentEstimateScreenState();
 }
 
 class _PaymentEstimateScreenState extends State<PaymentEstimateScreen> {
-  late Future<PaymentEstimate> _estimate;
+  Future<PaymentEstimate>? _estimate;
+  AuthSession? _session;
+  bool get _validSession =>
+      widget.api.authenticated &&
+      (widget.sessionFlow == null ||
+          (_session != null &&
+              identical(widget.sessionFlow!.session, _session) &&
+              identical(widget.sessionFlow!.api, widget.api)));
   String _method = 'qpay';
   String _delivery = 'email';
   bool _sendingEmail = false;
@@ -75,17 +85,25 @@ class _PaymentEstimateScreenState extends State<PaymentEstimateScreen> {
   @override
   void initState() {
     super.initState();
+    _session = widget.sessionFlow?.session;
+    widget.sessionFlow?.addListener(_sessionChanged);
     _load();
   }
 
   @override
   void didUpdateWidget(covariant PaymentEstimateScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.api == widget.api &&
+    if (oldWidget.sessionFlow != widget.sessionFlow) {
+      oldWidget.sessionFlow?.removeListener(_sessionChanged);
+      widget.sessionFlow?.addListener(_sessionChanged);
+    }
+    if (oldWidget.sessionFlow == widget.sessionFlow &&
+        oldWidget.api == widget.api &&
         oldWidget.appointment.id == widget.appointment.id &&
         oldWidget.appointment.serviceId == widget.appointment.serviceId) {
       return;
     }
+    _session = widget.sessionFlow?.session;
     _selectionVersion++;
     _method = 'qpay';
     _delivery = 'email';
@@ -94,7 +112,65 @@ class _PaymentEstimateScreenState extends State<PaymentEstimateScreen> {
     _load();
   }
 
+  void _sessionChanged() {
+    if (!mounted || _validSession) return;
+    setState(() {
+      _selectionVersion++;
+      _estimate = null;
+      _emailResult = null;
+      _sendingEmail = false;
+    });
+  }
+
+  @override
+  void dispose() {
+    widget.sessionFlow?.removeListener(_sessionChanged);
+    super.dispose();
+  }
+
+  void _showInformation(String title, String text, IconData icon) {
+    if (!_validSession) return;
+    Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (context) => Scaffold(
+          appBar: ClinicalHeader(onBack: () => Navigator.maybePop(context)),
+          body: SafeArea(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 640),
+                child: ListView(
+                  padding: const EdgeInsets.all(24),
+                  children: [
+                    ClinicalPageIntro(
+                      eyebrow: 'ЗӨВХӨН МЭДЭЭЛЭЛ',
+                      title: title,
+                      description: text,
+                    ),
+                    const SizedBox(height: 16),
+                    ClinicalInfoPanel(
+                      title: 'Баталгаажуулалт',
+                      children: [
+                        Icon(icon, color: MidnightColors.accentOf(context)),
+                        const Text(
+                          'Эндээс төлбөр хийхгүй, төлсөн баримт олгохгүй.',
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   void _load() {
+    if (!_validSession) {
+      _estimate = null;
+      return;
+    }
     _estimate = widget.api.paymentEstimate(
       widget.appointment.id,
       expectedServiceId: widget.appointment.serviceId,
@@ -102,7 +178,8 @@ class _PaymentEstimateScreenState extends State<PaymentEstimateScreen> {
   }
 
   Future<void> _sendEstimateEmail() async {
-    if (_sendingEmail ||
+    if (!_validSession ||
+        _sendingEmail ||
         !widget.allowEstimateEmail ||
         widget.api.settings.isAcademic) {
       return;
@@ -160,7 +237,7 @@ class _PaymentEstimateScreenState extends State<PaymentEstimateScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: const ClinicalHeader(),
+    appBar: ClinicalHeader(onBack: () => Navigator.maybePop(context)),
     body: SafeArea(
       child: Center(
         child: ConstrainedBox(
@@ -168,6 +245,16 @@ class _PaymentEstimateScreenState extends State<PaymentEstimateScreen> {
           child: FutureBuilder<PaymentEstimate>(
             future: _estimate,
             builder: (context, snapshot) {
+              if (!_validSession) {
+                return const Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Text(
+                      'Үнийн мэдээлэл харах боломжгүй. Дахин нэвтэрнэ үү.',
+                    ),
+                  ),
+                );
+              }
               if (snapshot.connectionState != ConnectionState.done) {
                 return const Center(child: CircularProgressIndicator());
               }
@@ -178,9 +265,9 @@ class _PaymentEstimateScreenState extends State<PaymentEstimateScreen> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.error_outline_rounded,
-                          color: AppColors.blue,
+                          color: MidnightColors.accentOf(context),
                           size: 42,
                         ),
                         const SizedBox(height: 14),
@@ -240,16 +327,16 @@ class _PaymentEstimateScreenState extends State<PaymentEstimateScreen> {
                   Container(
                     padding: const EdgeInsets.all(20),
                     decoration: BoxDecoration(
-                      color: AppColors.sky,
+                      color: MidnightColors.selectedOf(context),
                       borderRadius: BorderRadius.circular(17),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
+                        Text(
                           'ЭЦСИЙН ТӨЛӨХ ДҮН',
                           style: TextStyle(
-                            color: AppColors.blue,
+                            color: MidnightColors.accentOf(context),
                             fontWeight: FontWeight.w800,
                             fontSize: 12,
                           ),
@@ -259,8 +346,8 @@ class _PaymentEstimateScreenState extends State<PaymentEstimateScreen> {
                           q.isFinalAmount && q.totalDueMnt != null
                               ? mnt(q.totalDueMnt!)
                               : 'Одоогоор баталгаажаагүй',
-                          style: const TextStyle(
-                            color: AppColors.navy,
+                          style: TextStyle(
+                            color: MidnightColors.textOf(context),
                             fontWeight: FontWeight.w800,
                             fontSize: 22,
                           ),
@@ -268,8 +355,8 @@ class _PaymentEstimateScreenState extends State<PaymentEstimateScreen> {
                         const SizedBox(height: 10),
                         Text(
                           q.priceExplanation,
-                          style: const TextStyle(
-                            color: AppColors.muted,
+                          style: TextStyle(
+                            color: MidnightColors.mutedOf(context),
                             fontSize: 12,
                             height: 1.5,
                           ),
@@ -284,36 +371,50 @@ class _PaymentEstimateScreenState extends State<PaymentEstimateScreen> {
                       style: Theme.of(context).textTheme.titleLarge,
                     ),
                     const SizedBox(height: 8),
-                    const Text(
+                    Text(
                       'Арга сонгоход тухайн төлбөрийн шаардлага гарна. '
                       'Серверээр баталгаажаагүй гүйлгээг эндээс хийхгүй.',
-                      style: TextStyle(fontSize: 12, color: AppColors.muted),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: MidnightColors.mutedOf(context),
+                      ),
                     ),
                     const SizedBox(height: 16),
                     ..._methods.map((method) => _methodCard(method)),
                     const SizedBox(height: 13),
                     AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 250),
+                      duration: clinicalMotion(context, 200),
                       child: Container(
                         key: ValueKey(_method),
                         padding: const EdgeInsets.all(16),
                         decoration: BoxDecoration(
-                          color: AppColors.sky,
+                          color: MidnightColors.selectedOf(context),
                           borderRadius: BorderRadius.circular(14),
                         ),
                         child: Text(
                           _methods.firstWhere((m) => m.$1 == _method).$4,
-                          style: const TextStyle(
-                            color: AppColors.ink,
+                          style: TextStyle(
+                            color: MidnightColors.textOf(context),
                             fontSize: 13,
                             height: 1.45,
                           ),
                         ),
                       ),
                     ),
+                    const SizedBox(height: 10),
+                    OutlinedButton.icon(
+                      onPressed: () {
+                        final method = _methods.firstWhere(
+                          (m) => m.$1 == _method,
+                        );
+                        _showInformation(method.$2, method.$4, method.$3);
+                      },
+                      icon: const Icon(Icons.info_outline_rounded),
+                      label: const Text('Сонгосон аргын мэдээлэл'),
+                    ),
                     const SizedBox(height: 19),
                     AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 240),
+                      duration: clinicalMotion(context, 190),
                       child: Card(
                         key: ValueKey('preview-$_method'),
                         child: Padding(
@@ -321,10 +422,10 @@ class _PaymentEstimateScreenState extends State<PaymentEstimateScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              const Text(
+                              Text(
                                 'ҮНИЙН МЭДЭЭЛЛИЙН ТӨСӨЛ',
                                 style: TextStyle(
-                                  color: AppColors.navy,
+                                  color: MidnightColors.textOf(context),
                                   fontWeight: FontWeight.w800,
                                   fontSize: 15,
                                 ),
@@ -332,8 +433,8 @@ class _PaymentEstimateScreenState extends State<PaymentEstimateScreen> {
                               const SizedBox(height: 12),
                               Text(
                                 'Арга: ${_methods.firstWhere((m) => m.$1 == _method).$2}',
-                                style: const TextStyle(
-                                  color: AppColors.blue,
+                                style: TextStyle(
+                                  color: MidnightColors.accentOf(context),
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
@@ -342,10 +443,10 @@ class _PaymentEstimateScreenState extends State<PaymentEstimateScreen> {
                               ClinicalDetail('Үйлчилгээ', q.serviceName),
                               ClinicalDetail('Үнийн хүрээ', _estimateText(q)),
                               const Divider(),
-                              const Text(
+                              Text(
                                 'Гүйлгээний баримт биш • Эцсийн дүн баталгаажаагүй',
                                 style: TextStyle(
-                                  color: AppColors.muted,
+                                  color: MidnightColors.mutedOf(context),
                                   fontSize: 12,
                                 ),
                               ),
@@ -388,8 +489,8 @@ class _PaymentEstimateScreenState extends State<PaymentEstimateScreen> {
                                 'баримтыг бүртгэлтэй имэйл хаягаар илгээх боломжтой болно.'
                           : 'Төлбөр баталгаажсаны дараа эмнэлгийн кассаас '
                                 'хэвлэмэл баримт авах боломжтой.',
-                      style: const TextStyle(
-                        color: AppColors.muted,
+                      style: TextStyle(
+                        color: MidnightColors.mutedOf(context),
                         fontSize: 13,
                         height: 1.5,
                       ),
@@ -399,12 +500,14 @@ class _PaymentEstimateScreenState extends State<PaymentEstimateScreen> {
                       FilledButton.icon(
                         onPressed: _sendingEmail ? null : _sendEstimateEmail,
                         icon: _sendingEmail
-                            ? const SizedBox(
+                            ? SizedBox(
                                 width: 19,
                                 height: 19,
                                 child: CircularProgressIndicator(
                                   strokeWidth: 2,
-                                  color: Colors.white,
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onPrimary,
                                 ),
                               )
                             : const Icon(Icons.send_outlined),
@@ -415,8 +518,8 @@ class _PaymentEstimateScreenState extends State<PaymentEstimateScreen> {
                           padding: const EdgeInsets.only(top: 10),
                           child: Text(
                             _emailResult!,
-                            style: const TextStyle(
-                              color: AppColors.blue,
+                            style: TextStyle(
+                              color: MidnightColors.accentOf(context),
                               fontSize: 13,
                             ),
                           ),
@@ -424,6 +527,17 @@ class _PaymentEstimateScreenState extends State<PaymentEstimateScreen> {
                     ],
                   ],
                   const SizedBox(height: 18),
+                  if (!widget.api.settings.isAcademic)
+                    OutlinedButton.icon(
+                      onPressed: () => _showInformation(
+                        'Баримтын мэдээлэл',
+                        'Энэ нь үнийн мэдээллийн төсөл. Баталгаатай төлбөрийн '
+                            'бүртгэл болон баримтыг эмнэлгээс лавлана уу.',
+                        Icons.receipt_long_outlined,
+                      ),
+                      icon: const Icon(Icons.receipt_long_outlined),
+                      label: const Text('Баримтын мэдээлэл'),
+                    ),
                   OutlinedButton.icon(
                     onPressed: () async {
                       await Clipboard.setData(ClipboardData(text: _preview(q)));
@@ -446,12 +560,12 @@ class _PaymentEstimateScreenState extends State<PaymentEstimateScreen> {
                       'Сургалтын хувилбар. Төлбөр, баримт болон имэйл илгээхгүй.',
                     )
                   else
-                    const Text(
-                      'Төлбөр төлөх, э-баримт гаргах, имэйл илгээх үйлдэл '
-                      'эмнэлгийн merchant, касс болон серверийн гүйлгээ '
-                      'баталгаажуулалтын холболт хийгдсэний дараа идэвхжинэ.',
+                    Text(
+                      'Энд төлбөр хүлээн авахгүй, э-баримт гаргахгүй. '
+                      'Үнийн мэдээллийн төслийг төлбөрийн баталгаа гэж '
+                      'үзэхгүй.',
                       style: TextStyle(
-                        color: AppColors.muted,
+                        color: MidnightColors.mutedOf(context),
                         fontSize: 12,
                         height: 1.45,
                       ),
@@ -470,13 +584,17 @@ class _PaymentEstimateScreenState extends State<PaymentEstimateScreen> {
     return Padding(
       padding: const EdgeInsets.only(bottom: 9),
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 220),
+        duration: clinicalMotion(context, 180),
         curve: Curves.easeInOutCubic,
         decoration: BoxDecoration(
-          color: selected ? AppColors.sky : Colors.white,
+          color: selected
+              ? MidnightColors.selectedOf(context)
+              : MidnightColors.surfaceOf(context),
           borderRadius: BorderRadius.circular(15),
           border: Border.all(
-            color: selected ? AppColors.blue : AppColors.line,
+            color: selected
+                ? MidnightColors.accentOf(context)
+                : MidnightColors.lineOf(context),
             width: selected ? 1.5 : 1,
           ),
         ),
@@ -487,14 +605,14 @@ class _PaymentEstimateScreenState extends State<PaymentEstimateScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
             child: Row(
               children: [
-                Icon(method.$3, color: AppColors.blue),
+                Icon(method.$3, color: MidnightColors.accentOf(context)),
                 const SizedBox(width: 14),
                 Expanded(
                   child: Text(
                     method.$2,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontWeight: FontWeight.w700,
-                      color: AppColors.navy,
+                      color: MidnightColors.textOf(context),
                     ),
                   ),
                 ),
@@ -502,7 +620,9 @@ class _PaymentEstimateScreenState extends State<PaymentEstimateScreen> {
                   selected
                       ? Icons.radio_button_checked_rounded
                       : Icons.radio_button_off_rounded,
-                  color: selected ? AppColors.blue : AppColors.muted,
+                  color: selected
+                      ? MidnightColors.accentOf(context)
+                      : MidnightColors.mutedOf(context),
                 ),
               ],
             ),

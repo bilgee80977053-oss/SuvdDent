@@ -947,7 +947,13 @@ void main() {
         await tester.tap(find.text('Тест үйлчилгээ'));
         await tester.pumpAndSettle();
         // The Figma LIVE flow opens the service details before booking.
-        await tester.tap(find.text('Энэ үйлчилгээгээр цаг захиалах'));
+        await tester.tap(
+          find.text(
+            functional
+                ? 'Эмчилгээний цаг захиалах'
+                : 'Энэ үйлчилгээгээр цаг захиалах',
+          ),
+        );
         await tester.pumpAndSettle();
         await tester.tap(find.text('Тест эмч'));
         await tester.pumpAndSettle();
@@ -1011,7 +1017,14 @@ void main() {
         }
         await press('Захиалга баталгаажуулах');
         expect(bookings, 1);
-        expect(find.text('Захиалга амжилттай үүслээ.'), findsOneWidget);
+        expect(
+          find.text(
+            functional
+                ? 'Таны захиалга баталгаажлаа!'
+                : 'Захиалга амжилттай үүслээ.',
+          ),
+          findsOneWidget,
+        );
         expect(find.text('Баталгаажсан захиалга'), findsOneWidget);
         expect(find.text('Захиалгын дугаар: №41'), findsOneWidget);
         await tester.tap(find.byTooltip('Миний захиалгууд'));
