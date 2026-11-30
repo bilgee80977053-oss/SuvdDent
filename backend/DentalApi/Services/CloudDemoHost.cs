@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using DentalApi.Data;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Console;
 using Npgsql;
 
 namespace DentalApi.Services;
@@ -114,6 +115,17 @@ internal static class CloudDemoHost
         Environment.SetEnvironmentVariable(DatabaseProviderSettings.PostgreSqlStartupApprovalVariable,
             DatabaseProviderSettings.PostgreSqlStartupApprovalValue);
         builder.Logging.ClearProviders();
+        // The Render entrypoint forwards only these diagnostic event lines
+        // through a second, content-based allowlist. Keep unrelated logging off.
+        builder.Logging.AddSimpleConsole(settings =>
+        {
+            settings.SingleLine = true;
+            settings.ColorBehavior = LoggerColorBehavior.Disabled;
+            settings.IncludeScopes = false;
+        });
+        builder.Logging.AddFilter<ConsoleLoggerProvider>((category, level) =>
+            level == LogLevel.Warning &&
+            (category == typeof(GmailApiSession).FullName || category == typeof(RegistrationOtpService).FullName));
         builder.WebHost.ConfigureKestrel(server => server.Listen(IPAddress.Loopback, options.Port));
         builder.Services.AddDataProtection().SetApplicationName("SuvdDentCloudDemo/v1").UseEphemeralDataProtectionProvider();
         return builder;

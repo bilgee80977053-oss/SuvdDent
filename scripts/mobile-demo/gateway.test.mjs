@@ -153,3 +153,23 @@ test('Functional Render health exposes only minimal backend readiness to assigne
     await new Promise(resolve => upstream.close(resolve)); await rm(web, {recursive:true, force:true});
   }
 });
+
+test('Cloud mail diagnostic relay only forwards bounded and allowlisted warning fields', async () => {
+  const { cloudMailDiagnostic } = await import('./cloud-mail-diagnostics.mjs');
+  const oauth = 'warn: DentalApi.Services.GmailApiSession[8801] Gmail OAuth refresh rejected (HTTP 400; category invalid_grant).';
+  assert.equal(cloudMailDiagnostic(oauth), '[8801] Gmail OAuth refresh rejected: HTTP 400, invalid_grant');
+  const delivery = 'warn: DentalApi.Services.GmailApiSession[8802] Gmail send rejected (HTTP 403).';
+  assert.equal(cloudMailDiagnostic(delivery), '[8802] Gmail send rejected: HTTP 403');
+  const persist = 'warn: DentalApi.Services.RegistrationOtpService[8803] Registration verification delivery incomplete (stage persistence; reason not_accepted).';
+  assert.equal(cloudMailDiagnostic(persist), '[8803] Registration OTP persistence: not_accepted');
+  assert.equal(cloudMailDiagnostic(persist.replace('persistence', 'transport').replace('not_accepted', 'deadline')), '[8803] Registration OTP transport: deadline');
+  for (const line of [
+    oauth + ' private@example.invalid',
+    'prefix ' + oauth,
+    oauth.replace('invalid_grant', 'private-provider-value'),
+    oauth.replace('HTTP 400', 'HTTP 123456'),
+    delivery.replace('[8802]', '[9999]'),
+    persist.replace('persistence', 'secret-token'),
+    'database credential: private-connection-string',
+  ]) assert.equal(cloudMailDiagnostic(line), null);
+});

@@ -38,7 +38,7 @@ COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=api-build /out/ ./runtime/
 COPY --from=flutter-build /src/mobile/build/web/ ./web/
 COPY --from=flutter-build /approved-origin.txt ./approved-origin.txt
-COPY scripts/mobile-demo/gateway.mjs scripts/mobile-demo/host-render-functional.mjs ./scripts/mobile-demo/
+COPY scripts/mobile-demo/gateway.mjs scripts/mobile-demo/host-render-functional.mjs scripts/mobile-demo/cloud-mail-diagnostics.mjs ./scripts/mobile-demo/
 USER app
 EXPOSE 10000
 ENTRYPOINT ["/usr/local/bin/node","/app/scripts/mobile-demo/host-render-functional.mjs"]

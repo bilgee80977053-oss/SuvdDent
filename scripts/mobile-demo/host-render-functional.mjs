@@ -5,6 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import process from 'node:process';
+import { cloudMailDiagnostic } from './cloud-mail-diagnostics.mjs';
 
 const app = suffix => fileURLToPath(new URL('../../' + suffix, import.meta.url));
 const env = process.env;
@@ -83,6 +84,8 @@ createInterface({ input: backend.stderr }).on('line', line => {
   if (type) console.error('SuvdDent cloud startup exception: ' + type[1]);
 });
 createInterface({ input: backend.stdout }).on('line', line => {
+  const mailDiagnostic = cloudMailDiagnostic(line);
+  if (mailDiagnostic) console.warn(mailDiagnostic);
   // Do not echo arbitrary backend output (could contain deployment details).
   if (line !== 'SUVDDENT CLOUD READY' || gateway || closing) return;
   clearTimeout(timeout);
