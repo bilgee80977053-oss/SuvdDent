@@ -7,7 +7,7 @@ permissions:
   contents: read
 concurrency:
   group: suvd-render-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   regression:
     runs-on: ubuntu-24.04
@@ -84,3 +84,29 @@ jobs:
         run: |
           docker rm -f suvd-container dpg-suvdci01 2>/dev/null || true
           docker network rm suvddent-ci 2>/dev/null || true
+  postgres-patient-flow:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      fixture-postgres:
+        image: postgres:18-bookworm
+        env:
+          POSTGRES_DB: suvddent_cloud_demo
+          POSTGRES_USER: suvddent_cloud_fixture
+          POSTGRES_PASSWORD: suvddent-fixture-test-only
+        ports:
+          - 15439:5432
+        options: >-
+          --health-cmd "pg_isready -U suvddent_cloud_fixture -d suvddent_cloud_demo"
+          --health-interval 5s --health-timeout 4s --health-retries 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: '10.0.402'
+      - name: Verify actual patient data persistence with synthetic mail
+        env:
+          SUVDDENT_CLOUD_CI_PG: '1'
+        run: dotnet test backend/DentalApi.IntegrationTests -c Release --filter FullyQualifiedName~CloudDemoPgWorkflowTests
