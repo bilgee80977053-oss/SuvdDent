@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: suvd-render-${{ github.ref }}
+  group: suvd-render-${{ github.sha }}
   cancel-in-progress: false
 jobs:
   regression:
@@ -57,7 +57,14 @@ jobs:
           }
           ready() {
             for n in {1..50}; do
-              if docker exec suvd-container node -e 'fetch("http://127.0.0.1:10000/health",{headers:{Host:"suvddent-ci-example.onrender.com"}}).then(async r=>{ if(r.status!==200 || await r.text()!=="Healthy") process.exit(1); }).catch(()=>process.exit(1))'; then return; fi
+              if docker exec suvd-container node -e '
+                const req=require("node:http").get({host:"127.0.0.1",port:10000,path:"/health",
+                  headers:{Host:"suvddent-ci-example.onrender.com"}},r=>{
+                    let text=""; r.setEncoding("utf8"); r.on("data",part=>text+=part);
+                    r.on("end",()=>process.exitCode=(r.statusCode===200 && text==="Healthy" ? 0 : 1));
+                  });
+                req.on("error",()=>process.exitCode=1);
+              '; then return; fi
               sleep 2
             done
             docker logs suvd-container; return 1
@@ -73,12 +80,19 @@ jobs:
           ready
           test "$(docker exec dpg-suvdci01 psql -U fixture -d suvddent_cloud_demo -Atc 'select count(*) from "Services"')" -eq 1
           docker exec suvd-container node -e '
+            const http=require("node:http");
             const h={Host:"suvddent-ci-example.onrender.com","X-Forwarded-Proto":"https"};
-            fetch("http://127.0.0.1:10000/",{headers:h}).then(async r=>{
-              if(r.status!==200 || !(await r.text()).includes("Демо хандалтын код")) process.exit(1);
-              const deny=await fetch("http://127.0.0.1:10000/api/appointments/services",{headers:h});
-              if(deny.status!==401) process.exit(1);
-            }).catch(()=>process.exit(1))'
+            const get=path=>new Promise((resolve,reject)=>{
+              http.get({host:"127.0.0.1",port:10000,path,headers:h},r=>{
+                let text=""; r.setEncoding("utf8"); r.on("data",part=>text+=part);
+                r.on("end",()=>resolve([r.statusCode,text]));
+              }).on("error",reject);
+            });
+            (async()=>{
+              const [status,landing]=await get("/");
+              const [deny]=await get("/api/appointments/services");
+              if(status!==200 || !landing.includes("Демо хандалтын код") || deny!==401) process.exitCode=1;
+            })().catch(()=>process.exitCode=1);'
       - name: Clean up owned disposable resources
         if: always()
         run: |
