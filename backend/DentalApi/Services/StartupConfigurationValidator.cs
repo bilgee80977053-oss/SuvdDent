@@ -33,6 +33,13 @@ public static class StartupConfigurationValidator
         // Integration тестүүд бодит SMTP-гүй, тусгаарлагдсан орчинд ажиллана.
         if (environmentName == "Testing") return;
 
+        if (ClinicEmailRegistration.UsesGmail(config))
+        {
+            if (!GmailApiSettings.TryRead(config, out _))
+                throw new InvalidOperationException("Gmail API transport requires a valid sender, OAuth client ID, client secret, and refresh token.");
+            return;
+        }
+
         Require(config, "Email:Host");
         Require(config, "Email:Username");
         Require(config, "Email:Password");

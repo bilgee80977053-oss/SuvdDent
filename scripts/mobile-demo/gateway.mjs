@@ -135,6 +135,15 @@ const server = createServer({maxHeaderSize:16*1024, requestTimeout:25_000, heade
   try {
     const edge = await currentEdge();
     if (!edge) return write(res,503,'Демо холбоос хараахан нээгдээгүй байна.');
+    // Render's internal probe has the service hostname but can omit forwarded
+    // scheme. Only this exact path/method can bypass the browser HTTPS check.
+    if (render && functional && req.method === 'GET' && req.url === '/health' && req.headers.host === edge.host) {
+      const upstream = await viaBackend('GET', '/health').catch(() => null);
+      upstream?.on('error', () => {});
+      upstream?.resume();
+      const healthy = upstream?.statusCode === 200;
+      return write(res, healthy ? 200 : 503, healthy ? 'Healthy' : 'Unavailable');
+    }
     if (req.headers.host !== edge.host || (!localOnly && req.headers['x-forwarded-proto'] !== 'https')) {
       return write(res,421,'Буруу хост эсвэл HTTPS холбоос.');
     }

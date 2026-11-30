@@ -1,0 +1,126 @@
+name: SuvdDent Render cloud validation
+on:
+  push:
+    branches: [feature/suvd-dent-render-cloud]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: suvd-render-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: '10.0.402'
+      - run: dotnet test backend/NexoraDental.sln -c Release --filter 'Category!=PostgreSqlIntegration&Category!=PostgreSqlConcurrency'
+      - run: node --test scripts/mobile-demo/gateway.test.mjs
+  isolated-container:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Build deployable image, including Flutter Web
+        run: docker build --file Dockerfile.cloud --build-arg SUVDDENT_PWA_ORIGIN=https://suvddent-ci-example.onrender.com -t suvddent-cloud-ci .
+      - name: Bootstrap only a disposable PostgreSQL database with no network egress
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker network create --internal suvddent-ci
+          docker run -d --name dpg-suvdci01 --network suvddent-ci \
+            -e POSTGRES_DB=suvddent_cloud_demo -e POSTGRES_USER=fixture -e POSTGRES_PASSWORD=fixture-only-ci \
+            postgres:18-bookworm bash -euc '
+              openssl req -new -x509 -days 1 -nodes -subj /CN=dpg-suvdci01 -out /tmp/test.crt -keyout /tmp/test.key
+              chown postgres:postgres /tmp/test.key /tmp/test.crt; chmod 600 /tmp/test.key
+              exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/tmp/test.crt -c ssl_key_file=/tmp/test.key
+            '
+          for n in {1..45}; do docker exec dpg-suvdci01 pg_isready -h 127.0.0.1 -U fixture -d suvddent_cloud_demo && break; sleep 2; done
+          docker exec dpg-suvdci01 pg_isready -h 127.0.0.1 -U fixture -d suvddent_cloud_demo
+          start_app() {
+            docker run -d --name suvd-container --network suvddent-ci \
+              -e PORT=10000 -e RENDER_EXTERNAL_URL=https://suvddent-ci-example.onrender.com \
+              -e SUVDDENT_CLOUD_DATABASE_URL=postgresql://fixture:fixture-only-ci@dpg-suvdci01/suvddent_cloud_demo \
+              "$@" \
+              -e SUVDDENT_CLOUD_DEMO_PIN=testtokenSuvdCI012345678901 -e SUVDDENT_CLOUD_ALLOWED_RECIPIENTS=owner@example.invalid \
+              -e Email__GmailApi__ClientId=only-ci -e Email__GmailApi__ClientSecret=only-ci \
+              -e Email__GmailApi__RefreshToken=only-ci -e Email__GmailApi__Sender=sender@example.invalid \
+              -e Jwt__Key=dummy-cloud-clinic-key-only-0123456789 -e PlatformJwt__Key=dummy-cloud-platform-key-only-0123456789 \
+              suvddent-cloud-ci
+          }
+          ready() {
+            for n in {1..50}; do
+              if docker exec suvd-container node -e '
+                const req=require("node:http").get({host:"127.0.0.1",port:10000,path:"/health",
+                  headers:{Host:"suvddent-ci-example.onrender.com"}},r=>{
+                    let text=""; r.setEncoding("utf8"); r.on("data",part=>text+=part);
+                    r.on("end",()=>process.exitCode=(r.statusCode===200 && text==="Healthy" ? 0 : 1));
+                  });
+                req.on("error",()=>process.exitCode=1);
+              '; then return; fi
+              sleep 2
+            done
+            docker logs suvd-container; return 1
+          }
+          start_app -e SUVDDENT_CLOUD_BOOTSTRAP=CREATE_ISOLATED_DEMO_ONLY
+          ready
+          expected="$(find backend/DentalApi/Migrations/PostgreSql -name '*.Designer.cs' | wc -l)"
+          actual="$(docker exec dpg-suvdci01 psql -U fixture -d suvddent_cloud_demo -Atc 'select count(*) from "__EFMigrationsHistory"')"
+          test "$actual" -eq "$expected"
+          test "$(docker exec dpg-suvdci01 psql -U fixture -d suvddent_cloud_demo -Atc 'select count(*) from "Services"')" -eq 1
+          docker rm -f suvd-container
+          start_app
+          ready
+          test "$(docker exec dpg-suvdci01 psql -U fixture -d suvddent_cloud_demo -Atc 'select count(*) from "Services"')" -eq 1
+          docker exec suvd-container node -e '
+            const http=require("node:http");
+            const h={Host:"suvddent-ci-example.onrender.com","X-Forwarded-Proto":"https"};
+            const get=path=>new Promise((resolve,reject)=>{
+              http.get({host:"127.0.0.1",port:10000,path,headers:h},r=>{
+                let text=""; r.setEncoding("utf8"); r.on("data",part=>text+=part);
+                r.on("end",()=>resolve([r.statusCode,text]));
+              }).on("error",reject);
+            });
+            (async()=>{
+              const [status,landing]=await get("/");
+              const [deny]=await get("/api/appointments/services");
+              if(status!==200 || !landing.includes("Демо хандалтын код") || deny!==401) process.exitCode=1;
+            })().catch(()=>process.exitCode=1);'
+      - name: Clean up owned disposable resources
+        if: always()
+        run: |
+          docker rm -f suvd-container dpg-suvdci01 2>/dev/null || true
+          docker network rm suvddent-ci 2>/dev/null || true
+  postgres-patient-flow:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      fixture-postgres:
+        image: postgres:18-bookworm
+        env:
+          POSTGRES_DB: suvddent_cloud_demo
+          POSTGRES_USER: suvddent_cloud_fixture
+          POSTGRES_PASSWORD: suvddent-fixture-test-only
+        ports:
+          - 15439:5432
+        options: >-
+          --health-cmd "pg_isready -U suvddent_cloud_fixture -d suvddent_cloud_demo"
+          --health-interval 5s --health-timeout 4s --health-retries 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: '10.0.402'
+      - name: Verify actual patient data persistence with synthetic mail
+        env:
+          SUVDDENT_CLOUD_CI_PG: '1'
+        run: dotnet test backend/DentalApi.IntegrationTests -c Release --filter FullyQualifiedName~CloudDemoPgWorkflowTests

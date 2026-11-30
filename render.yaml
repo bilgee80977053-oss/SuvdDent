@@ -1,0 +1,38 @@
+# Synthetic test service only. No database or paid resources are provisioned here.
+# Set a zero spend limit before using the Blueprint. Do not reuse a clinic database.
+services:
+  - type: web
+    name: suvddent-midnight-v2-cloud
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: feature/suvd-dent-render-cloud
+    dockerfilePath: ./Dockerfile.cloud
+    dockerContext: .
+    autoDeployTrigger: 'off'
+    healthCheckPath: /health
+    envVars:
+      # Exact assigned HTTPS onrender.com URL, public build arg; no trailing slash.
+      - key: SUVDDENT_PWA_ORIGIN
+        sync: false
+      # SUVDDENT_CLOUD_HOST defaults from Render's RENDER_EXTERNAL_HOSTNAME.
+      - key: SUVDDENT_CLOUD_DATABASE_URL
+        sync: false
+      - key: SUVDDENT_CLOUD_DEMO_PIN
+        sync: false
+      - key: SUVDDENT_CLOUD_ALLOWED_RECIPIENTS
+        sync: false
+      - key: Email__Transport
+        value: GmailApi
+      - key: Email__GmailApi__ClientId
+        sync: false
+      - key: Email__GmailApi__ClientSecret
+        sync: false
+      - key: Email__GmailApi__RefreshToken
+        sync: false
+      - key: Email__GmailApi__Sender
+        sync: false
+      - key: Jwt__Key
+        generateValue: true
+      - key: PlatformJwt__Key
+        generateValue: true

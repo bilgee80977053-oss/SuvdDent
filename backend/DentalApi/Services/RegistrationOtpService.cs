@@ -14,7 +14,7 @@ public sealed record RegistrationOtpResult(int Status, object Body, int? RetryAf
 
 public sealed class RegistrationOtpService(AppDbContext db, VerificationService codes, EmailService email,
     IPhoneVerificationSmsSender sms, TimeProvider clock, IDataProtectionProvider protection,
-    IEnumerable<IRegistrationConfirmationSink> confirmations)
+    IEnumerable<IRegistrationConfirmationSink> confirmations, ILogger<RegistrationOtpService> logger)
 {
     private const string Accepted = "reg-choice";
     private const string Delivering = "reg-choice-pending";
@@ -222,6 +222,7 @@ public sealed class RegistrationOtpService(AppDbContext db, VerificationService 
         var destination = Destination(account, challenge.Channel)!;
         var userId = account.Id;
         var key = "registration-" + Guid.NewGuid().ToString("N");
+        var stage = "transport";
         try
         {
             using var sendDeadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -234,6 +235,7 @@ public sealed class RegistrationOtpService(AppDbContext db, VerificationService 
             else
                 await sms.SendAsync(destination, code, key, sendDeadline.Token);
 
+            stage = "persistence";
             using var recordDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             if (await AcceptDeliveryAsync(account.ClinicId, userId, challenge.Id, destination, recordDeadline.Token))
                 return new(200, new
@@ -242,11 +244,25 @@ public sealed class RegistrationOtpService(AppDbContext db, VerificationService 
                     userId, registrationToken = token, retryAfterSeconds = Cooldown,
                     verificationMethod = challenge.Channel
                 });
+
+            logger.LogWarning(new EventId(8803, "RegistrationDeliveryIncomplete"),
+                "Registration verification delivery incomplete (stage {Stage}; reason {Reason}).",
+                stage, "not_accepted");
         }
-        catch (Exception)
+        catch (Exception error)
         {
-            // Unaccepted delivery stays unconfirmable and still counts against quota.
-            // Never include contact values, provider diagnostics, or codes in logs or API errors.
+            // Unaccepted delivery stays unconfirmable and counts against quota. Do not log
+            // the exception object, its message, or user data.
+            var reason = error switch
+            {
+                OperationCanceledException when ct.IsCancellationRequested => "request_cancelled",
+                OperationCanceledException => "deadline",
+                HttpRequestException => "http_transport",
+                _ => "failed"
+            };
+            logger.LogWarning(new EventId(8803, "RegistrationDeliveryIncomplete"),
+                "Registration verification delivery incomplete (stage {Stage}; reason {Reason}).",
+                stage, reason);
         }
 
         return new(503, new

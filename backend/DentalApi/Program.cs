@@ -10,10 +10,23 @@ using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
 using Microsoft.AspNetCore.HttpOverrides;
 
+var cloudMode = args.Contains("--suvddent-cloud", StringComparer.Ordinal);
 var functionalMode = FunctionalLocalOptions.Requested(args);
 try
 {
-    await StartAsync(args, functionalMode ? FunctionalLocalOptions.Parse(args) : null);
+    if (cloudMode && args.Length != 1)
+        throw new CloudDemoFailure("[MODE] Cloud mode must be the only command-line argument.");
+    await StartAsync(args, functionalMode ? FunctionalLocalOptions.Parse(args) : null, cloudMode);
+}
+catch (CloudDemoFailure ex) when (cloudMode)
+{
+    Console.Error.WriteLine("SUVDDENT CLOUD STARTUP: " + ex.Message);
+    Environment.ExitCode = 1;
+}
+catch (Exception ex) when (cloudMode)
+{
+    Console.Error.WriteLine($"SUVDDENT CLOUD STARTUP FAILED ({ex.GetType().Name}). Settings and database details were not logged.");
+    Environment.ExitCode = 1;
 }
 catch (FunctionalLocalFailure ex) when (functionalMode)
 {
@@ -26,11 +39,12 @@ catch (Exception ex) when (functionalMode)
     Environment.ExitCode = 1;
 }
 
-static async Task StartAsync(string[] args, FunctionalLocalOptions? functional)
+static async Task StartAsync(string[] args, FunctionalLocalOptions? functional, bool cloudMode)
 {
+var cloud = cloudMode ? CloudDemoHost.ReadEnvironment() : null;
 IDisposable? functionalLease = null;
 var emailSelfTest = args.Contains("--test-email", StringComparer.Ordinal);
-var builder = functional is null
+var builder = cloud is not null ? CloudDemoHost.Build(cloud) : functional is null
     ? WebApplication.CreateBuilder(emailSelfTest ? args.Where(argument => argument != "--test-email").ToArray() : args)
     : FunctionalLocalHost.Build(functional, out functionalLease);
 using var localLease = functionalLease;
@@ -113,7 +127,7 @@ else
 // Үйлчилгээний бүртгэл
 builder.Services.AddSingleton<JwtService>();
 builder.Services.AddScoped<VerificationService>();
-builder.Services.AddScoped<EmailService>();
+builder.Services.AddConfiguredClinicEmail(builder.Configuration);
 builder.Services.AddScoped<IStaffInvitationSender, StaffInvitationEmailSender>();
 builder.Services.AddScoped<StaffInvitationService>();
 builder.Services.AddScoped<INotificationEmailSender, NotificationEmailSender>();
@@ -133,7 +147,7 @@ builder.Services.AddScoped<IEncounterTreatmentService, EncounterTreatmentService
 builder.Services.AddScoped<NotificationPreferenceService>();
 builder.Services.AddDataProtection();
 builder.Services.AddScoped<RegistrationOtpService>();
-if (functional?.MobileServer == true)
+if (functional?.MobileServer == true || cloud is not null)
 {
     builder.Services.AddSingleton<IRegistrationAdmissionPolicy, MobileFunctionalRegistrationAdmission>();
     builder.Services.AddScoped<IRegistrationConfirmationSink, EmailRegistrationConfirmationSink>();
@@ -313,7 +327,9 @@ if (!app.Environment.IsEnvironment("Testing"))
     using var scope = app.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 
-    if (functional is not null)
+    if (cloud is not null)
+        await CloudDemoHost.PrepareDatabaseAsync(db, app.Configuration, cloud);
+    else if (functional is not null)
     {
         await db.Database.MigrateAsync();
         await FunctionalLocalHost.InitializeAsync(db, app.Configuration, functional.DemoCatalog);
@@ -346,7 +362,7 @@ if (!app.Environment.IsEnvironment("Testing"))
 if (ForwardedProxySettings.Enabled(app.Configuration))
     app.UseForwardedHeaders();
 
-if (functional?.MobileServer != true)
+if (functional?.MobileServer != true && cloud is null)
 {
     if (!app.Environment.IsDevelopment())
         app.UseHsts();
@@ -354,6 +370,8 @@ if (functional?.MobileServer != true)
 }
 if (functional is not null)
     FunctionalLocalHost.ConfigureMiddleware(app, functional.Port, functional.MobileServer);
+if (cloud is not null)
+    FunctionalLocalHost.ConfigureMiddleware(app, cloud.Port, mobileServer: true);
 
 app.UseRouting();
 app.UseCors("ConfiguredOrigins");
@@ -369,6 +387,8 @@ if (functional is not null)
     app.Lifetime.ApplicationStarted.Register(() => Console.WriteLine(functional.MobileServer
         ? $"SUVDDENT MOBILE FUNCTIONAL READY {functional.Port}"
         : $"SUVDDENT FUNCTIONAL READY {functional.Port}"));
+if (cloud is not null)
+    app.Lifetime.ApplicationStarted.Register(() => Console.WriteLine("SUVDDENT CLOUD READY"));
 app.Run();
 }
 

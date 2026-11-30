@@ -292,6 +292,12 @@ internal static class FunctionalLocalHost
     {
         if (!db.Database.IsSqlite())
             throw new FunctionalLocalFailure("[LOCAL_DATA] The functional app requires its own local SQLite store.");
+        await SeedCatalogAsync(db, config, demoCatalog, cloud: false);
+    }
+
+    // Cloud startup can call this only after proving dedicated database ownership.
+    internal static async Task SeedCatalogAsync(AppDbContext db, IConfiguration config, bool demoCatalog, bool cloud)
+    {
         if (await db.Clinics.AnyAsync()) return;
         await using var transaction = await db.Database.BeginTransactionAsync();
         // Genuine patients always register themselves against Gmail OTP; none are prefilled.
@@ -341,12 +347,12 @@ internal static class FunctionalLocalHost
             var profile = new DoctorProfile
             {
                 ClinicId = clinic.Id, UserId = clinician.Id, Specialty = "Шүдний үзлэг",
-                Biography = "Зөвхөн локал туршилтад зориулсан жишээ эмч.", IsActive = true, IsPublished = true
+                Biography = cloud ? "Сургалтын зориулалттай зохиомол эмч." : "Зөвхөн локал туршилтад зориулсан жишээ эмч.", IsActive = true, IsPublished = true
             };
             var sample = new Service
             {
                 ClinicId = clinic.Id, Name = "Шүдний үзлэг (туршилт)",
-                Description = "Локал туршилтын жишээ үйлчилгээ; үнэ нь бодит тариф биш.",
+                Description = cloud ? "Сургалтын жишээ үйлчилгээ. Бодит үнэ биш." : "Локал туршилтын жишээ үйлчилгээ; үнэ нь бодит тариф биш.",
                 MinPrice = 0, MaxPrice = 0, IsActive = true
             };
             db.AddRange(profile, sample);
