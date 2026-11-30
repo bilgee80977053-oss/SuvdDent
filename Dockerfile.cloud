@@ -9,7 +9,9 @@ RUN git clone --depth=1 --branch 3.47.7 https://github.com/flutter/flutter.git /
     && test "$(git -C /opt/flutter rev-parse HEAD)" = abaf9c523780a608bd46686fd5e53740a07077f8
 WORKDIR /src/mobile
 COPY mobile/ ./
-RUN printf '%s\n' "$SUVDDENT_PWA_ORIGIN" | grep -Eq '^https://[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.onrender\.com$' \
+# Render's build namespace cannot restore the UID/GID stored in Flutter's SDK archives.
+RUN export TAR_OPTIONS=--no-same-owner \
+    && printf '%s\n' "$SUVDDENT_PWA_ORIGIN" | grep -Eq '^https://[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.onrender\.com$' \
     && test "$(printf '%s' "$SUVDDENT_PWA_ORIGIN" | tr -d '\n')" = "$SUVDDENT_PWA_ORIGIN" \
     && flutter pub get --enforce-lockfile \
     && flutter build web --release --no-pub --no-web-resources-cdn --no-wasm-dry-run \
