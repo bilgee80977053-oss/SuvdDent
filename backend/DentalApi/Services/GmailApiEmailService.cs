@@ -83,7 +83,7 @@ internal sealed class GmailApiEmailService(IConfiguration config, GmailApiSessio
         session.SendAsync(settings!, message, cancellationToken);
 }
 
-internal sealed class GmailApiSession(IHttpClientFactory clients, TimeProvider clock) : IDisposable
+internal sealed class GmailApiSession(IHttpClientFactory clients, TimeProvider clock, ILogger<GmailApiSession> logger) : IDisposable
 {
     private static readonly Uri TokenEndpoint = new("https://oauth2.googleapis.com/token");
     private static readonly Uri SendEndpoint = new("https://gmail.googleapis.com/gmail/v1/users/me/messages/send");
@@ -109,7 +109,11 @@ internal sealed class GmailApiSession(IHttpClientFactory clients, TimeProvider c
         // Do not retry a send in the HTTP transport: queue ownership and retries
         // remain the existing job's responsibility. Never report provider bodies.
         if (!response.IsSuccessStatusCode)
+        {
+            logger.LogWarning(new EventId(8802, "GmailSendRejected"),
+                "Gmail send rejected (HTTP {StatusCode}).", (int)response.StatusCode);
             throw new InvalidOperationException("Gmail API did not accept the message.");
+        }
     }
 
     private async Task<Token> AccessAsync(GmailApiSettings settings, HttpClient client, CancellationToken ct)
@@ -126,7 +130,13 @@ internal sealed class GmailApiSession(IHttpClientFactory clients, TimeProvider c
             });
             using var response = await client.PostAsync(TokenEndpoint, input, ct);
             if (!response.IsSuccessStatusCode)
+            {
+                var category = await ReadOAuthErrorCategoryAsync(response, ct);
+                logger.LogWarning(new EventId(8801, "GmailRefreshRejected"),
+                    "Gmail OAuth refresh rejected (HTTP {StatusCode}; category {OAuthCategory}).",
+                    (int)response.StatusCode, category);
                 throw new InvalidOperationException("Gmail authorization was unavailable.");
+            }
             try
             {
                 using var json = await response.Content.ReadFromJsonAsync<JsonDocument>(cancellationToken: ct);
@@ -151,6 +161,32 @@ internal sealed class GmailApiSession(IHttpClientFactory clients, TimeProvider c
             }
         }
         finally { refresh.Release(); }
+    }
+
+    private static async Task<string> ReadOAuthErrorCategoryAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        try
+        {
+            using var json = await response.Content.ReadFromJsonAsync<JsonDocument>(cancellationToken: ct);
+            if (json?.RootElement is { ValueKind: JsonValueKind.Object } root &&
+                root.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.String)
+            {
+                // Return constants only. Never log provider error descriptions or arbitrary values.
+                return error.GetString() switch
+                {
+                    "invalid_grant" => "invalid_grant",
+                    "invalid_client" => "invalid_client",
+                    "unauthorized_client" => "unauthorized_client",
+                    "invalid_scope" => "invalid_scope",
+                    "invalid_request" => "invalid_request",
+                    _ => "unclassified"
+                };
+            }
+        }
+        catch (JsonException) { }
+        catch (NotSupportedException) { }
+        catch (InvalidOperationException) { }
+        return "unclassified";
     }
 
     private Token? Current(GmailApiSettings settings)

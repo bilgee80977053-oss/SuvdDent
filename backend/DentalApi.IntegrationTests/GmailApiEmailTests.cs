@@ -5,6 +5,8 @@ using DentalApi.Services;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using MimeKit;
 using Xunit;
 
@@ -17,7 +19,7 @@ public sealed class GmailApiEmailTests
     {
         var cfg = Settings();
         using var handler = new Capture();
-        using var session = new GmailApiSession(new ClientFactory(handler), TimeProvider.System);
+        using var session = new GmailApiSession(new ClientFactory(handler), TimeProvider.System, NullLogger<GmailApiSession>.Instance);
         var email = new GmailApiEmailService(cfg, session);
         Assert.True(email.IsAvailable);
         await email.SendAsync("otp@example.invalid", "Монгол баталгаажуулалт", "Туршилтын код: 123456",
@@ -48,7 +50,7 @@ public sealed class GmailApiEmailTests
     public async Task Gmail_refusal_is_not_retried_or_disclosed_and_401_clears_cache_for_next_call()
     {
         using var handler = new Capture { SendStatus = HttpStatusCode.Unauthorized };
-        using var session = new GmailApiSession(new ClientFactory(handler), TimeProvider.System);
+        using var session = new GmailApiSession(new ClientFactory(handler), TimeProvider.System, NullLogger<GmailApiSession>.Instance);
         var email = new GmailApiEmailService(Settings(), session);
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             email.SendAsync("test@example.invalid", "Synthetic", "Test"));
@@ -65,7 +67,7 @@ public sealed class GmailApiEmailTests
     public async Task Failed_or_malformed_OAuth_response_cannot_attempt_any_send()
     {
         using var handler = new Capture { TokenStatus = HttpStatusCode.BadRequest };
-        using var session = new GmailApiSession(new ClientFactory(handler), TimeProvider.System);
+        using var session = new GmailApiSession(new ClientFactory(handler), TimeProvider.System, NullLogger<GmailApiSession>.Instance);
         var email = new GmailApiEmailService(Settings(), session);
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             email.SendAsync("test@example.invalid", "Synthetic", "Test"));
@@ -76,6 +78,59 @@ public sealed class GmailApiEmailTests
             email.SendAsync("test@example.invalid", "Synthetic", "Test"));
         Assert.Equal(2, handler.TokenRequests);
         Assert.Equal(0, handler.SendRequests);
+    }
+
+    [Theory]
+    [InlineData("invalid_grant", "invalid_grant")]
+    [InlineData("invalid_client", "invalid_client")]
+    [InlineData("private-provider-body", "unclassified")]
+    public async Task Refresh_diagnostics_only_log_a_fixed_category_and_status(string providerError, string expected)
+    {
+        var log = new SafeLog();
+        using var handler = new Capture
+        {
+            TokenStatus = HttpStatusCode.BadRequest,
+            TokenErrorJson = JsonSerializer.Serialize(new { error = providerError, error_description = "private-description" })
+        };
+        using var session = new GmailApiSession(new ClientFactory(handler), TimeProvider.System, log);
+        var email = new GmailApiEmailService(Settings(), session);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => email.SendAsync("otp@example.invalid", "Test", "123456"));
+        Assert.Equal(0, handler.SendRequests);
+        var entry = Assert.Single(log.Entries);
+        Assert.Equal(8801, entry.Id);
+        Assert.Contains("HTTP 400; category " + expected, entry.Message);
+        Assert.DoesNotContain("private-", entry.Message);
+        Assert.DoesNotContain("123456", entry.Message);
+        Assert.DoesNotContain("example.invalid", entry.Message);
+    }
+
+    [Fact]
+    public async Task Send_diagnostic_is_distinct_from_OAuth_and_does_not_log_response_body()
+    {
+        var log = new SafeLog();
+        using var handler = new Capture { SendStatus = HttpStatusCode.Forbidden };
+        using var session = new GmailApiSession(new ClientFactory(handler), TimeProvider.System, log);
+        var email = new GmailApiEmailService(Settings(), session);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => email.SendAsync("otp@example.invalid", "Test", "123456"));
+        var entry = Assert.Single(log.Entries);
+        Assert.Equal(8802, entry.Id);
+        Assert.Contains("HTTP 403", entry.Message);
+        Assert.DoesNotContain("private-provider-body", entry.Message);
+        Assert.DoesNotContain("example.invalid", entry.Message);
+        Assert.DoesNotContain("123456", entry.Message);
+    }
+
+    private sealed class SafeLog : ILogger<GmailApiSession>
+    {
+        internal List<(int Id, string Message)> Entries { get; } = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            Assert.Null(exception);
+            Entries.Add((eventId.Id, formatter(state, exception)));
+        }
     }
 
     [Fact]
@@ -146,6 +201,7 @@ public sealed class GmailApiEmailTests
         public HttpStatusCode SendStatus { get; set; } = HttpStatusCode.OK;
         public string TokenJson { get; set; } =
             "{\"access_token\":\"synthetic-access\",\"token_type\":\"Bearer\",\"expires_in\":3600}";
+        public string TokenErrorJson { get; set; } = "private-provider-body";
         public List<MimeMessage> Messages { get; } = [];
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
@@ -160,7 +216,7 @@ public sealed class GmailApiEmailTests
                 Assert.Equal("synthetic-id", fields["client_id"].ToString());
                 Assert.Equal("synthetic-secret", fields["client_secret"].ToString());
                 Assert.Equal("synthetic-refresh", fields["refresh_token"].ToString());
-                return JsonResponse(TokenStatus, TokenStatus == HttpStatusCode.OK ? TokenJson : "private-provider-body");
+                return JsonResponse(TokenStatus, TokenStatus == HttpStatusCode.OK ? TokenJson : TokenErrorJson);
             }
 
             Assert.Equal("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", request.RequestUri.AbsoluteUri);
