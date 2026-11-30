@@ -111,9 +111,9 @@ public sealed class CloudDemoPgWorkflowTests
             await Login(client);
             var profile = await client.GetFromJsonAsync<JsonElement>("/api/Patients/me");
             Assert.Equal("00000123", profile.GetProperty("phone").GetString());
-            var history = await client.GetFromJsonAsync<AppointmentHistoryPage>("/api/appointments/me");
-            Assert.NotNull(history);
-            Assert.Equal("Confirmed", Assert.Single(history.Items).Status);
+            var history = await client.GetFromJsonAsync<JsonElement>("/api/appointments/me");
+            Assert.Equal("Confirmed", Assert.Single(history.GetProperty("items").EnumerateArray())
+                .GetProperty("status").GetString());
 
             using var scope = reopened.Services.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
