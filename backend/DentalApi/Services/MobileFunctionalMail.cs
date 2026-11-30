@@ -43,7 +43,8 @@ internal static class MobileFunctionalMail
     }
 
     internal static bool PermitsRecipient(string? allowed, string address) =>
-        allowed is null || string.Equals(allowed, address, StringComparison.OrdinalIgnoreCase);
+        allowed is null || allowed.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Contains(address, StringComparer.OrdinalIgnoreCase);
 
 }
 

@@ -41,19 +41,21 @@ public class EmailService(IConfiguration config)
         return SendCoreAsync(toEmail, subject, body, messageId, cancellationToken);
     }
 
+    protected virtual string SenderAddress => config["Email:From"]!;
+
     private async Task SendCoreAsync(string toEmail, string subject, MimeEntity body,
         string? messageId, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (!IsAvailable)
-            throw new InvalidOperationException("SMTP delivery is unavailable or not configured.");
+            throw new InvalidOperationException("Email delivery is unavailable or not configured.");
         if (!MobileFunctionalMail.PermitsRecipient(config[MobileFunctionalMail.AllowListKey], toEmail))
             throw new InvalidOperationException("The configured mail recipient is not permitted.");
 
         var message = new MimeMessage();
 
         message.From.Add(
-            MailboxAddress.Parse(config["Email:From"]!));
+            MailboxAddress.Parse(SenderAddress));
 
         message.To.Add(
             MailboxAddress.Parse(toEmail));
@@ -63,9 +65,14 @@ public class EmailService(IConfiguration config)
 
         message.Body = body;
 
+        await SendMimeAsync(message, cancellationToken);
+    }
+
+    protected virtual Task SendMimeAsync(MimeMessage message, CancellationToken cancellationToken)
+    {
         var port = int.Parse(config["Email:Port"]!, System.Globalization.CultureInfo.InvariantCulture);
         // Require the STARTTLS upgrade; never fall back to cleartext authentication.
-        await TransmitAsync(message, config["Email:Host"]!, port, SecureSocketOptions.StartTls,
+        return TransmitAsync(message, config["Email:Host"]!, port, SecureSocketOptions.StartTls,
             config["Email:Username"]!, config["Email:Password"]!, cancellationToken);
     }
 

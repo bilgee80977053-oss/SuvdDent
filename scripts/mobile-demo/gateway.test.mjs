@@ -94,3 +94,62 @@ test('Mobile gateway: open-after-ownership, private origin, HTTPS, session gate 
     await rm(tmp,{recursive:true,force:true});
   }
 });
+
+test('Functional Render health exposes only minimal backend readiness to assigned Host', async () => {
+  const web = await mkdtemp(join(tmpdir(), 'sd-functional-render-test-'));
+  await writeFile(join(web, 'index.html'), 'Synthetic web fixture');
+  const seen = [];
+  let upstreamStatus = 200;
+  const upstream = createServer((req, res) => {
+    seen.push([req.method, req.url, req.headers.host]);
+    res.writeHead(upstreamStatus, {'x-private-test': 'not exposed'});
+    res.end('private backend diagnostics');
+  });
+  upstream.listen(0, '127.0.0.1');
+  await once(upstream,'listening');
+  const probe = createServer();
+  probe.listen(0, '127.0.0.1');
+  await once(probe,'listening');
+  const publicPort = probe.address().port;
+  await new Promise(resolve => probe.close(resolve));
+  const publicHost = 'synthetic-suvddent.onrender.com';
+  const child = spawn(process.execPath, [new URL('./gateway.mjs', import.meta.url).pathname], {
+    env: {
+      SUVDDENT_DEMO_WEB: web, SUVDDENT_DEMO_RENDER: '1', SUVDDENT_DEMO_FUNCTIONAL: '1',
+      SUVDDENT_DEMO_BACKEND_PORT: String(upstream.address().port),
+      SUVDDENT_DEMO_GATEWAY_PORT: String(publicPort), SUVDDENT_DEMO_PIN: randomBytes(24).toString('hex'),
+      SUVDDENT_DEMO_PROOF: randomBytes(32).toString('hex'), SUVDDENT_DEMO_PUBLIC_ORIGIN: 'https://' + publicHost,
+    }, stdio: ['ignore','pipe','pipe'],
+  });
+  const lines = createInterface({input: child.stdout});
+  function send(path, method = 'GET', headers = {}) {
+    return new Promise((resolve, reject) => {
+      const r = request({path, method, headers: {Host: publicHost, ...headers}, host:'127.0.0.1', port: publicPort},
+        res => {
+          const chunks = [];
+          res.on('data', bytes => chunks.push(bytes));
+          res.on('end', () => resolve([res.statusCode, Buffer.concat(chunks).toString(), res.headers]));
+        });
+      r.setTimeout(5000, () => r.destroy(Error('Gateway request timed out')));
+      r.on('error', reject); r.end();
+    });
+  }
+  try {
+    await Promise.race([once(lines, 'line').then(([value]) => assert.equal(value, 'SUVDDENT MOBILE GATEWAY BOUND')),
+      once(child,'exit').then(() => { throw Error('Early gateway exit'); })]);
+    const [status, body, headers] = await send('/health');
+    assert.equal(status, 200); assert.equal(body, 'Healthy'); assert.equal(headers['x-private-test'], undefined);
+    upstreamStatus = 500;
+    assert.deepEqual((await send('/health')).slice(0, 2), [503, 'Unavailable']);
+    assert.equal((await send('/health', 'GET', {Host:'another-host.onrender.com'}))[0],421);
+    assert.equal((await send('/health?extra=1'))[0],421);
+    assert.equal((await send('/health', 'POST'))[0],421);
+    assert.equal((await send('/__mobile_demo/health', 'GET', {'X-Forwarded-Proto':'https'}))[0],404);
+    assert.equal((await send('/api/appointments/me', 'GET', {'X-Forwarded-Proto':'https'}))[0],401);
+    assert.equal((await send('/'))[0],421);
+    assert.deepEqual(seen, Array.from({length:2}, () => ['GET','/health','127.0.0.1:' + upstream.address().port]));
+  } finally {
+    lines.close(); const exit = once(child, 'exit'); child.kill(); await exit;
+    await new Promise(resolve => upstream.close(resolve)); await rm(web, {recursive:true, force:true});
+  }
+});
