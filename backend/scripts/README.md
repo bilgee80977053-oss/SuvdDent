@@ -194,3 +194,27 @@ exact write approval and same-session identity/history guard.
   database backups or generated reports.
 - No script creates roles, grants permissions, applies migrations outside the
   explicit rehearsal/test approval path, or targets the development database.
+
+### Disposable PostgreSQL 18 recovery rehearsal (Linux)
+
+Run `bash backend/scripts/tests/Run-PostgreSqlRecoveryRehearsal.sh` from the
+repository root with .NET 10 and PostgreSQL 18 tools installed. Set `PGBIN`
+if PostgreSQL's binaries are not in `/usr/lib/postgresql/18/bin`.
+
+This is a separate path from the existing guarded development and integration
+tools. It starts a fresh cluster on a private Unix socket with TCP disabled,
+then checks an isolated ownership marker and server identity before writing.
+The launcher owns and removes the cluster and the two logical archives. Never
+point any legacy tool at the new fixture or use actual clinic data.
+
+| Acceptance criterion | Evidence produced by the run |
+| --- | --- |
+| 7 → 11 upgrade | Exact ordered migration IDs and unchanged fingerprints for the 18 existing tables |
+| Tenant isolation | Own appointment 200, another clinic's appointment 404, patient on admin endpoint 403; audit FK rejects a foreign-clinic actor |
+| Concurrent booking | Two distinct serializable connections request the same slot; one 201, one 409, and one stored appointment for the slot |
+| Integrity and rollback | Exclusion violation 23P01; CHECK violation 23514 rolls back an earlier write; audit updates rejected |
+| Backup and recovery | Separate pre/post custom archives restored into empty databases; exact history, table fingerprints and booking constraints rechecked |
+
+This does not certify operational migration, downtime, point-in-time recovery,
+production roles, or real data protection. The normal offline suite skips this
+test; the dedicated GitHub job runs it without hosted database or email secrets.
