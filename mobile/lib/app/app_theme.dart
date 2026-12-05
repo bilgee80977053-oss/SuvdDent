@@ -328,7 +328,7 @@ abstract final class MidnightTheme {
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           foregroundColor: blue,
-          side: const BorderSide(color: outline),
+          side: BorderSide(color: outline),
           minimumSize: const Size(0, 48),
           shape: shape,
         ),
@@ -347,7 +347,7 @@ abstract final class MidnightTheme {
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
-          side: const BorderSide(color: line),
+          side: BorderSide(color: line),
         ),
       ),
       dialogTheme: DialogThemeData(backgroundColor: p),

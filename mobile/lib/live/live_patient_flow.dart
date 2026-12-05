@@ -1728,15 +1728,17 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
   ][flow.step];
 
   Appointment? get _knownUpcoming {
+    final indexed = <int, Appointment>{
+      if (flow.appointment case final recent?) recent.id: recent,
+      if (flow.history case final page?)
+        for (final item in page.items) item.id: item,
+    };
+    final now = DateTime.now();
     final values =
-        [
-              if (flow.appointment case final recent?) recent,
-              if (flow.history case final page?) ...page.items,
-            ]
+        indexed.values
             .where(
               (item) =>
-                  item.status == 'Confirmed' &&
-                  item.startUtc.isAfter(DateTime.now()),
+                  item.status == 'Confirmed' && item.startUtc.isAfter(now),
             )
             .toList()
           ..sort((a, b) => a.startUtc.compareTo(b.startUtc));
