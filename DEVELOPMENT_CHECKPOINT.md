@@ -1,5 +1,30 @@
 # Development checkpoint
 
+## 2026-12-05: disposable PostgreSQL 18 recovery rehearsal
+
+- Draft [PR #58](https://github.com/bilgee80977053-oss/SuvdDent/pull/58),
+  `dot/postgresql-18-recovery-rehearsal`, tested source commit `e3341b4`.
+- [Hosted rehearsal](https://github.com/bilgee80977053-oss/SuvdDent/actions/runs/47486190113)
+  passed 1 test with no skips. Exact 7→11 migration history; unchanged
+  fingerprints for all 18 legacy tables; two synthetic clinics with own
+  appointment 200, foreign appointment 404, and patient admin access 403.
+- A cross-clinic audit actor was rejected (23503); a valid audit row is
+  append-only (55000). Two serializable booking attempts resulted in one
+  201, one 409, and one booking. PostgreSQL rejected a duplicate interval
+  (23P01). A CHECK failure (23514) rolled back an earlier service update.
+- Independently restored both custom-format backups into new databases;
+  migration history, table fingerprints and booking exclusions matched.
+- Local Release build: zero warnings/errors. Offline .NET regression:
+  676 passed, 0 failed, 5 skipped, including the separately hosted rehearsal.
+- [Hosted regression](https://github.com/bilgee80977053-oss/SuvdDent/actions/runs/47486190053):
+  both jobs passed. .NET 676 PASS / 0 FAIL / 5 SKIP, PowerShell helper passed,
+  Flutter analyzer clean and 232 tests passed. Synthetic HTTPS clinician
+  cases passed 3/3 and appointment loopback passed 1/1.
+- Only synthetic data and an ephemeral Unix-socket-only cluster were used.
+  The seven-migration legacy guard, operational/production databases, Render,
+  main and academic delivery packages are unchanged. This does not prove
+  a live rollout, a restore of clinic data, or real email delivery.
+
 **Captured:** 2026-11-27
 **Branch:** `feature/suvd-dent-backend-completion`
 **Starting HEAD:** `13d314045202040cc3abe404baa250da82dc5387`
