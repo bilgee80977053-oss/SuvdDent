@@ -1,5 +1,16 @@
 # Autonomous development handover
 
+## PostgreSQL 18 recovery handover (2026-12-05)
+
+Replay the disposable rehearsal on [draft PR #58](https://github.com/bilgee80977053-oss/SuvdDent/pull/58)
+using `backend/scripts/tests/Run-PostgreSqlRecoveryRehearsal.sh` on a Linux
+runner that permits Unix sockets. The default offline CI intentionally skips
+the rehearsal; the dedicated GitHub job must run and pass one test. The
+developer and operational PostgreSQL guards still accept only their reviewed
+scope. Do not point the new tool at an existing database. The exact evidence
+is in DEVELOPMENT_CHECKPOINT.md. Live migration approval, clinical end-to-end
+acceptance and Gmail OAuth are separate and still pending.
+
 ## Branch and scope
 
 Target branch: `feature/suvd-dent-backend-completion`, tracking
