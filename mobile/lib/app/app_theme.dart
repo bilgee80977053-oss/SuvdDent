@@ -124,54 +124,126 @@ abstract final class MidnightColors {
 
   static bool active(BuildContext context) =>
       Theme.of(context).brightness == Brightness.dark;
-  static Color canvasOf(BuildContext context) =>
-      active(context) ? canvas : AppColors.paper;
+  static Color canvasOf(BuildContext context) => NavyBlushColors.active(context)
+      ? NavyBlushColors.canvas
+      : active(context)
+      ? canvas
+      : AppColors.paper;
   static Color surfaceOf(BuildContext context) =>
-      active(context) ? surface : Colors.white;
-  static Color panelOf(BuildContext context) =>
-      active(context) ? panel : Colors.white;
-  static Color textOf(BuildContext context) =>
-      active(context) ? text : AppColors.navy;
-  static Color mutedOf(BuildContext context) =>
-      active(context) ? muted : AppColors.muted;
-  static Color lineOf(BuildContext context) =>
-      active(context) ? line : AppColors.line;
-  static Color accentOf(BuildContext context) =>
-      active(context) ? ice : AppColors.blue;
+      NavyBlushColors.active(context)
+      ? NavyBlushColors.surface
+      : active(context)
+      ? surface
+      : Colors.white;
+  static Color panelOf(BuildContext context) => NavyBlushColors.active(context)
+      ? NavyBlushColors.panel
+      : active(context)
+      ? panel
+      : Colors.white;
+  static Color textOf(BuildContext context) => NavyBlushColors.active(context)
+      ? NavyBlushColors.ink
+      : active(context)
+      ? text
+      : AppColors.navy;
+  static Color mutedOf(BuildContext context) => NavyBlushColors.active(context)
+      ? NavyBlushColors.muted
+      : active(context)
+      ? muted
+      : AppColors.muted;
+  static Color lineOf(BuildContext context) => NavyBlushColors.active(context)
+      ? NavyBlushColors.line
+      : active(context)
+      ? line
+      : AppColors.line;
+  static Color accentOf(BuildContext context) => NavyBlushColors.active(context)
+      ? NavyBlushColors.accent
+      : active(context)
+      ? ice
+      : AppColors.blue;
   static Color selectedOf(BuildContext context) =>
-      active(context) ? selected : AppColors.sky;
-  static Color solidOf(BuildContext context) =>
-      active(context) ? action : AppColors.navy;
+      NavyBlushColors.active(context)
+      ? NavyBlushColors.selected
+      : active(context)
+      ? selected
+      : AppColors.sky;
+  static Color solidOf(BuildContext context) => NavyBlushColors.active(context)
+      ? NavyBlushColors.action
+      : active(context)
+      ? action
+      : AppColors.navy;
   static Color onSolidOf(BuildContext context) =>
-      active(context) ? canvas : Colors.white;
+      NavyBlushColors.active(context)
+      ? NavyBlushColors.ink
+      : active(context)
+      ? canvas
+      : Colors.white;
+}
+
+/// Approved Figma FINAL palette. The marker applies to the email PWA only.
+abstract final class NavyBlushColors {
+  static const canvas = Color(0xFF171B2D);
+  static const panel = Color(0xFF252C43);
+  static const surface = Color(0xFF252C43);
+  static const elevated = Color(0xFF333C56);
+  static const hero = Color(0xFF20253B);
+  static const action = Color(0xFFA95372);
+  static const accent = Color(0xFFE7B6C5);
+  static const ink = Color(0xFFFFF8F6);
+  static const muted = Color(0xFFC5B8C4);
+  static const line = Color(0xFF414B68);
+  static const outline = Color(0xFF828CA8);
+  static const selected = Color(0xFF472C43);
+
+  static bool active(BuildContext context) =>
+      Theme.of(context).extension<_NavyBlushMarker>() != null;
+}
+
+class _NavyBlushMarker extends ThemeExtension<_NavyBlushMarker> {
+  const _NavyBlushMarker();
+
+  @override
+  _NavyBlushMarker copyWith() => this;
+
+  @override
+  _NavyBlushMarker lerp(covariant _NavyBlushMarker? other, double t) => this;
 }
 
 abstract final class MidnightTheme {
-  static ThemeData get data {
-    const c = MidnightColors.canvas;
-    const s = MidnightColors.surface;
-    const p = MidnightColors.panel;
-    const t = MidnightColors.text;
-    const b = MidnightColors.action;
-    const outline = MidnightColors.outline;
-    const line = MidnightColors.line;
-    const blue = MidnightColors.ice;
+  static ThemeData get data => _create();
+  static ThemeData get navyBlush => _create(navyBlush: true);
+
+  static ThemeData _create({bool navyBlush = false}) {
+    final c = navyBlush ? NavyBlushColors.canvas : MidnightColors.canvas;
+    final s = navyBlush ? NavyBlushColors.surface : MidnightColors.surface;
+    final p = navyBlush ? NavyBlushColors.panel : MidnightColors.panel;
+    final t = navyBlush ? NavyBlushColors.ink : MidnightColors.text;
+    final b = navyBlush ? NavyBlushColors.action : MidnightColors.action;
+    final outline = navyBlush
+        ? NavyBlushColors.outline
+        : MidnightColors.outline;
+    final line = navyBlush ? NavyBlushColors.line : MidnightColors.line;
+    final blue = navyBlush ? NavyBlushColors.accent : MidnightColors.ice;
+    final muted = navyBlush ? NavyBlushColors.muted : MidnightColors.muted;
+    final selected = navyBlush
+        ? NavyBlushColors.selected
+        : MidnightColors.selected;
+    final onPrimary = navyBlush ? NavyBlushColors.ink : c;
     const error = MidnightColors.error;
     final scheme = ColorScheme.fromSeed(
       seedColor: b,
       brightness: Brightness.dark,
       primary: b,
-      onPrimary: c,
+      onPrimary: onPrimary,
       secondary: blue,
       onSecondary: c,
       surface: s,
       onSurface: t,
-      onSurfaceVariant: MidnightColors.muted,
+      onSurfaceVariant: muted,
       outline: outline,
       outlineVariant: line,
-      primaryContainer: MidnightColors.selected,
+      primaryContainer: selected,
       onPrimaryContainer: blue,
-      secondaryContainer: MidnightColors.selected,
+      secondaryContainer: selected,
       onSecondaryContainer: blue,
       error: error,
       onError: c,
@@ -188,6 +260,7 @@ abstract final class MidnightTheme {
     );
     return ThemeData(
       useMaterial3: true,
+      extensions: [if (navyBlush) const _NavyBlushMarker()],
       fontFamily: 'Inter',
       fontFamilyFallback: const ['Noto Sans'],
       materialTapTargetSize: MaterialTapTargetSize.padded,
@@ -204,14 +277,14 @@ abstract final class MidnightTheme {
       colorScheme: scheme,
       scaffoldBackgroundColor: c,
       canvasColor: c,
-      appBarTheme: const AppBarTheme(
+      appBarTheme: AppBarTheme(
         backgroundColor: c,
         foregroundColor: t,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         centerTitle: false,
       ),
-      textTheme: const TextTheme(
+      textTheme: TextTheme(
         headlineMedium: TextStyle(
           fontSize: 28,
           fontWeight: FontWeight.w800,
@@ -247,7 +320,7 @@ abstract final class MidnightTheme {
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           backgroundColor: b,
-          foregroundColor: c,
+          foregroundColor: onPrimary,
           minimumSize: const Size(0, 52),
           shape: shape,
         ),
@@ -255,7 +328,7 @@ abstract final class MidnightTheme {
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           foregroundColor: blue,
-          side: const BorderSide(color: outline),
+          side: BorderSide(color: outline),
           minimumSize: const Size(0, 48),
           shape: shape,
         ),
@@ -274,16 +347,16 @@ abstract final class MidnightTheme {
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
-          side: const BorderSide(color: line),
+          side: BorderSide(color: line),
         ),
       ),
-      dialogTheme: const DialogThemeData(backgroundColor: p),
-      bottomSheetTheme: const BottomSheetThemeData(
+      dialogTheme: DialogThemeData(backgroundColor: p),
+      bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: p,
         modalBackgroundColor: p,
         surfaceTintColor: Colors.transparent,
       ),
-      dividerTheme: const DividerThemeData(color: line),
+      dividerTheme: DividerThemeData(color: line),
     );
   }
 }

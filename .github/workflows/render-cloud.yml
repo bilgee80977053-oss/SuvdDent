@@ -1,7 +1,7 @@
 name: SuvdDent Render cloud validation
 on:
   push:
-    branches: [feature/suvd-dent-render-cloud]
+    branches: [feature/suvd-dent-render-cloud, feature/suvddent-v3-navy-blush]
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,6 +21,76 @@ jobs:
           dotnet-version: '10.0.402'
       - run: dotnet test backend/NexoraDental.sln -c Release --filter 'Category!=PostgreSqlIntegration&Category!=PostgreSqlConcurrency'
       - run: node --test scripts/mobile-demo/gateway.test.mjs
+  v3-flutter-acceptance:
+    name: SuvdDent 3.0 Flutter and local client/API acceptance
+    if: github.ref == 'refs/heads/feature/suvddent-v3-navy-blush'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      FLUTTER_SUPPRESS_ANALYTICS: 'true'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify exact candidate and install pinned Flutter
+        shell: bash
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
+          FLUTTER_REVISION: abaf9c523780a608bd46686fd5e53740a07077f8
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          sdk="$RUNNER_TEMP/flutter-sdk"
+          git init "$sdk"
+          git -C "$sdk" remote add origin https://github.com/flutter/flutter.git
+          git -C "$sdk" fetch --depth=1 origin refs/tags/3.47.7:refs/tags/3.47.7
+          git -C "$sdk" checkout --detach "$FLUTTER_REVISION"
+          test "$(git -C "$sdk" rev-parse 'refs/tags/3.47.7^{commit}')" = "$FLUTTER_REVISION"
+          echo "$sdk/bin" >> "$GITHUB_PATH"
+      - name: Analyze and run Flutter widget tests
+        working-directory: mobile
+        shell: bash
+        run: |
+          set -euo pipefail
+          flutter pub get --enforce-lockfile
+          flutter analyze --no-pub
+          flutter test --no-pub --reporter expanded
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: '10.0.402'
+      - name: Verify Flutter with the loopback booking and clinician APIs (synthetic only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -v NEXORA_PG_TEST_CONNECTION || -v PGPASSWORD || -v SUVDDENT_FLUTTER_TOOL || -v SUVDDENT_E2E_FLUTTER ]]; then
+            echo 'Unexpected PostgreSQL or Flutter loopback opt-in.' >&2
+            exit 1
+          fi
+          SUVDDENT_FLUTTER_TOOL="$(command -v flutter)" dotnet test backend/DentalApi.IntegrationTests/DentalApi.IntegrationTests.csproj \
+            -c Release --filter 'Category=ClinicalFlutterLoopback'
+          SUVDDENT_E2E_FLUTTER="$(command -v flutter)" dotnet test backend/DentalApi.IntegrationTests/DentalApi.IntegrationTests.csproj \
+            -c Release --filter 'Category=FlutterLoopback'
+      - name: Build exact functional PWA release for loopback QA (no deployment)
+        working-directory: mobile
+        shell: bash
+        run: |
+          set -euo pipefail
+          flutter build web --release --no-pub --no-web-resources-cdn --no-wasm-dry-run \
+            --pwa-strategy=none --target lib/pwa_functional_main.dart \
+            --dart-define=SUVDDENT_PWA_ALLOW_LOOPBACK=true
+          cp -a pwa_web/. build/web/
+          cp -a pwa_email_web/. build/web/
+          rm -f build/web/flutter_service_worker.js
+          test -s build/web/index.html && test -s build/web/main.dart.js && test -s build/web/manifest.json
+          git rev-parse HEAD > build/web/SOURCE_SHA.txt
+      - name: Upload exact loopback web candidate
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: suvddent-v3-loopback-web-${{ github.sha }}
+          path: mobile/build/web/
+          if-no-files-found: error
+          retention-days: 7
   isolated-container:
     runs-on: ubuntu-24.04
     timeout-minutes: 25

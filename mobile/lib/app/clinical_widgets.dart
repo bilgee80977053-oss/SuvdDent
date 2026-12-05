@@ -448,7 +448,7 @@ class ClinicalCalendarPicker extends StatelessWidget {
     );
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.all(NavyBlushColors.active(context) ? 8 : 16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -461,8 +461,9 @@ class ClinicalCalendarPicker extends StatelessWidget {
               builder: (context, constraints) {
                 const spacing = 5.0;
                 final midnight = MidnightColors.active(context);
+                final dayWidth = NavyBlushColors.active(context) ? 40 : 48;
                 final columns = midnight
-                    ? ((constraints.maxWidth + spacing) / (48 + spacing))
+                    ? ((constraints.maxWidth + spacing) / (dayWidth + spacing))
                           .floor()
                           .clamp(1, 7)
                     : 7;
@@ -523,6 +524,8 @@ class ClinicalCalendarPicker extends StatelessWidget {
                           child: Material(
                             color: isSelected
                                 ? MidnightColors.solidOf(context)
+                                : NavyBlushColors.active(context)
+                                ? NavyBlushColors.elevated
                                 : MidnightColors.panelOf(context),
                             borderRadius: BorderRadius.circular(11),
                             child: MidnightPress(

@@ -16,7 +16,7 @@ void main() {
         ? MaterialApp(
             title: 'SuvdDent',
             debugShowCheckedModeBanner: false,
-            theme: MidnightTheme.data,
+            theme: MidnightTheme.navyBlush,
             home: const Scaffold(
               body: Center(
                 child: Padding(
@@ -32,6 +32,7 @@ void main() {
         : NexoraDentalApp(
             key: const ValueKey(pwaFunctionalEntryMarker),
             settings: settings,
+            useNavyBlush: true,
           ),
   );
 }
