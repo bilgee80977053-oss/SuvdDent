@@ -11,13 +11,22 @@ import 'patient_flow.dart';
 class NexoraDentalApp extends StatelessWidget {
   static const _appMode = String.fromEnvironment('NEXORA_APP_MODE');
   final ApiSettings settings;
-  const NexoraDentalApp({super.key, this.settings = const ApiSettings()});
+  final bool useNavyBlush;
+  const NexoraDentalApp({
+    super.key,
+    this.settings = const ApiSettings(),
+    this.useNavyBlush = false,
+  });
 
   @override
   Widget build(BuildContext context) => MaterialApp(
     title: settings.isPublicPwa ? 'SuvdDent' : 'Suvd Dent | NEXORA',
     debugShowCheckedModeBanner: false,
-    theme: settings.usesMidnightUi ? MidnightTheme.data : AppTheme.light,
+    theme: useNavyBlush
+        ? MidnightTheme.navyBlush
+        : settings.usesMidnightUi
+        ? MidnightTheme.data
+        : AppTheme.light,
     home: !settings.isLive
         ? kReleaseMode
               ? const LiveConfigurationError(

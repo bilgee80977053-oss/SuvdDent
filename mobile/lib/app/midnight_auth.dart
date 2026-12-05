@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'app_theme.dart';
 import 'clinical_widgets.dart' show MidnightPress;
 
 const midnightToothAsset = 'assets/images/midnight-tooth.webp';
@@ -93,7 +94,10 @@ class MidnightAuthIntro extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 7),
-        Text(subtitle, style: const TextStyle(color: MidnightAuthColors.muted)),
+        Text(
+          subtitle,
+          style: TextStyle(color: MidnightColors.mutedOf(context)),
+        ),
         const SizedBox(height: 20),
         _AuthRule(icon: icon, label: section),
       ],
@@ -112,15 +116,15 @@ class _AuthRule extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         ExcludeSemantics(
-          child: Icon(icon, size: 14, color: MidnightAuthColors.ice),
+          child: Icon(icon, size: 14, color: MidnightColors.accentOf(context)),
         ),
         const SizedBox(width: 7),
         Expanded(
           flex: 2,
           child: Text(
             label,
-            style: const TextStyle(
-              color: MidnightAuthColors.ice,
+            style: TextStyle(
+              color: MidnightColors.accentOf(context),
               letterSpacing: 1.15,
               fontWeight: FontWeight.w700,
               fontSize: 11,
@@ -129,8 +133,8 @@ class _AuthRule extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 8),
-        const Expanded(
-          child: Divider(height: 1, color: MidnightAuthColors.border),
+        Expanded(
+          child: Divider(height: 1, color: MidnightColors.lineOf(context)),
         ),
       ],
     );
@@ -139,7 +143,7 @@ class _AuthRule extends StatelessWidget {
 
 TextStyle _heading(BuildContext context) =>
     (Theme.of(context).textTheme.headlineMedium ?? const TextStyle()).copyWith(
-      color: MidnightAuthColors.ink,
+      color: MidnightColors.textOf(context),
       fontWeight: FontWeight.w700,
       fontSize: 29,
       height: 1.13,

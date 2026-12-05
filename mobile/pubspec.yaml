@@ -23,6 +23,8 @@ flutter:
     - assets/fonts/OFL-NotoSans.txt
     - assets/fonts/OFL-Inter.txt
     - assets/images/midnight-tooth.webp
+    - assets/images/v3-suvd-welcome.png
+    - assets/images/v3-suvd-official.png
   fonts:
     - family: Inter
       fonts:
