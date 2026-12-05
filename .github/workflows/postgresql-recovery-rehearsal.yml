@@ -1,0 +1,42 @@
+name: SuvdDent 3.0 PostgreSQL 18 recovery rehearsal
+
+'on':
+  push:
+    branches: [feature/suvddent-v3-navy-blush]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pg-recovery-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rehearsal:
+    if: github.ref == 'refs/heads/feature/suvddent-v3-navy-blush'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.402'
+      - name: Confirm candidate checkout
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+      - name: Install PostgreSQL 18 tooling without creating a cluster
+        shell: bash
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y postgresql-common
+          printf '\ncreate_main_cluster = false\n' | sudo tee -a /etc/postgresql-common/createcluster.conf >/dev/null
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y postgresql-18 postgresql-client-18
+      - name: Rehearse upgrade, tenant boundaries, booking conflict, rollback and restore
+        shell: bash
+        run: bash backend/scripts/tests/Run-PostgreSqlRecoveryRehearsal.sh

@@ -1728,11 +1728,12 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
   ][flow.step];
 
   Appointment? get _knownUpcoming {
-    final indexed = <int, Appointment>{
-      if (flow.appointment case final recent?) recent.id: recent,
-      if (flow.history case final page?)
-        for (final item in page.items) item.id: item,
-    };
+    final indexed = <int, Appointment>{};
+    final recent = flow.appointment;
+    if (recent != null) indexed[recent.id] = recent;
+    for (final item in flow.history?.items ?? const <Appointment>[]) {
+      indexed[item.id] = item;
+    }
     final now = DateTime.now();
     final values =
         indexed.values
