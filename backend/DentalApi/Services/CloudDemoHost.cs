@@ -12,7 +12,7 @@ namespace DentalApi.Services;
 
 internal sealed class CloudDemoFailure(string reason) : Exception(reason);
 
-internal sealed record CloudDemoOptions(int Port, string ConnectionString, bool Bootstrap, string Recipients);
+internal sealed record CloudDemoOptions(int Port, string ConnectionString, bool Bootstrap, string? Recipients);
 
 internal static class CloudDemoHost
 {
@@ -30,12 +30,20 @@ internal static class CloudDemoHost
         var approval = Environment.GetEnvironmentVariable("SUVDDENT_CLOUD_BOOTSTRAP");
         if (approval is not null && approval != BootstrapValue)
             throw new CloudDemoFailure("[DB_APPROVAL] Invalid bootstrap approval.");
-        var recipients = Environment.GetEnvironmentVariable("SUVDDENT_CLOUD_ALLOWED_RECIPIENTS")?
+        // Public sign-up is only enabled by this exact, deliberate preview opt-in.
+        // The registration OTP service and auth endpoints retain their existing
+        // cooldown, attempt limits and rate limiting. The default remains allowlisted.
+        const string publicSignupApproval = "ENABLE_PUBLIC_EMAIL_REGISTRATION_PREVIEW_ONLY";
+        var rawRecipients = Environment.GetEnvironmentVariable("SUVDDENT_CLOUD_ALLOWED_RECIPIENTS");
+        if (rawRecipients == publicSignupApproval)
+            return new(port, ParseDatabaseUrl(url), approval == BootstrapValue, null);
+
+        var recipients = rawRecipients?
             .Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries) ?? [];
         if (recipients.Length is < 1 or > 10 || recipients.Any(recipient =>
                 recipient.Length > 254 || !MailAddress.TryCreate(recipient, out var parsed) ||
                 !recipient.Equals(parsed.Address, StringComparison.OrdinalIgnoreCase)))
-            throw new CloudDemoFailure("[RECIPIENTS] Configure 1–10 consented email addresses, separated by semicolons.");
+            throw new CloudDemoFailure("[RECIPIENTS] Configure 1–10 consented email addresses or the explicit public-preview approval.");
         return new(port, ParseDatabaseUrl(url), approval == BootstrapValue, string.Join(';', recipients));
     }
 
