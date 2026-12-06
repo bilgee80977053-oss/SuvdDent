@@ -12,7 +12,7 @@ namespace DentalApi.Services;
 
 internal sealed class CloudDemoFailure(string reason) : Exception(reason);
 
-internal sealed record CloudDemoOptions(int Port, string ConnectionString, bool Bootstrap, string Recipients);
+internal sealed record CloudDemoOptions(int Port, string ConnectionString, bool Bootstrap, string? Recipients);
 
 internal static class CloudDemoHost
 {
@@ -30,13 +30,26 @@ internal static class CloudDemoHost
         var approval = Environment.GetEnvironmentVariable("SUVDDENT_CLOUD_BOOTSTRAP");
         if (approval is not null && approval != BootstrapValue)
             throw new CloudDemoFailure("[DB_APPROVAL] Invalid bootstrap approval.");
-        var recipients = Environment.GetEnvironmentVariable("SUVDDENT_CLOUD_ALLOWED_RECIPIENTS")?
+        var recipients = ParseRecipients(Environment.GetEnvironmentVariable("SUVDDENT_CLOUD_ALLOWED_RECIPIENTS"));
+        return new(port, ParseDatabaseUrl(url), approval == BootstrapValue, recipients);
+    }
+
+    // Public sign-up is only enabled by this exact, deliberate preview opt-in.
+    // Default is the previous 1–10 consenting-recipient allowlist. Registration
+    // cooldown, OTP expiry, verification attempt and auth rate limits stay active.
+    internal static string? ParseRecipients(string? rawRecipients)
+    {
+        const string publicSignupApproval = "ENABLE_PUBLIC_EMAIL_REGISTRATION_PREVIEW_ONLY";
+        if (rawRecipients == publicSignupApproval)
+            return null;
+
+        var recipients = rawRecipients?
             .Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries) ?? [];
         if (recipients.Length is < 1 or > 10 || recipients.Any(recipient =>
                 recipient.Length > 254 || !MailAddress.TryCreate(recipient, out var parsed) ||
                 !recipient.Equals(parsed.Address, StringComparison.OrdinalIgnoreCase)))
-            throw new CloudDemoFailure("[RECIPIENTS] Configure 1–10 consented email addresses, separated by semicolons.");
-        return new(port, ParseDatabaseUrl(url), approval == BootstrapValue, string.Join(';', recipients));
+            throw new CloudDemoFailure("[RECIPIENTS] Configure 1–10 consented email addresses or the explicit public-preview approval.");
+        return string.Join(';', recipients);
     }
 
     internal static string ParseDatabaseUrl(string? raw)

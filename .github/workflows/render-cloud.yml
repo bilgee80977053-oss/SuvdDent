@@ -1,7 +1,7 @@
 name: SuvdDent Render cloud validation
 on:
   push:
-    branches: [feature/suvd-dent-render-cloud, feature/suvddent-v3-navy-blush]
+    branches: [feature/suvd-dent-render-cloud, feature/suvddent-v3-navy-blush, feature/suvddent-preview-public-email-otp]
   workflow_dispatch:
 permissions:
   contents: read

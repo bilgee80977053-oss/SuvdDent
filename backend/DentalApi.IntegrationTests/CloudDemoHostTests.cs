@@ -55,4 +55,38 @@ public sealed class CloudDemoHostTests
         Assert.False(MobileFunctionalMail.PermitsRecipient(allowed, "other@example.invalid"));
         Assert.False(MobileFunctionalMail.PermitsRecipient(allowed, "evilteacher@example.invalid"));
     }
+
+    [Fact]
+    public void Preview_public_email_opt_in_must_be_exact()
+    {
+        const string approval = "ENABLE_PUBLIC_EMAIL_REGISTRATION_PREVIEW_ONLY";
+        Assert.Null(CloudDemoHost.ParseRecipients(approval));
+        Assert.True(MobileFunctionalMail.PermitsRecipient(
+            CloudDemoHost.ParseRecipients(approval), "new-patient@example.com"));
+
+        // No accidental public mode from a missing, misspelled or mixed setting.
+        foreach (var raw in new string?[] { null, "", " ", approval + " ", approval.ToLowerInvariant(),
+                     "owner@example.com;" + approval })
+        {
+            Assert.Throws<CloudDemoFailure>(() => CloudDemoHost.ParseRecipients(raw));
+        }
+    }
+
+    [Fact]
+    public void Preview_allowlist_stays_enforced_by_default()
+    {
+        const string raw = "owner@example.com;teacher@example.com";
+        var allowlist = CloudDemoHost.ParseRecipients(raw);
+        Assert.Equal(raw, allowlist);
+        Assert.True(MobileFunctionalMail.PermitsRecipient(allowlist, "Teacher@example.com"));
+        Assert.False(MobileFunctionalMail.PermitsRecipient(allowlist, "outsider@example.com"));
+    }
+
+    [Fact]
+    public void Preview_allowlist_rejects_invalid_and_more_than_ten_recipients()
+    {
+        Assert.Throws<CloudDemoFailure>(() => CloudDemoHost.ParseRecipients("not-an-address"));
+        Assert.Throws<CloudDemoFailure>(() => CloudDemoHost.ParseRecipients(
+            string.Join(';', Enumerable.Range(1, 11).Select(i => $"user{i}@example.com"))));
+    }
 }
