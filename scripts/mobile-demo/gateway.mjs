@@ -47,7 +47,8 @@ const guestUntilRaw = env.SUVDDENT_DEMO_GUEST_UNTIL ?? '';
 const guestUntil = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(guestUntilRaw)
   ? Date.parse(guestUntilRaw) : NaN;
 const guestEnabled = render && functional && edge?.origin === 'https://suvddent-v3-preview.onrender.com'
-  && /^[0-9]{6}$/.test(guestPin) && guestUntil > Date.now() && guestUntil <= Date.now() + 2 * 3600_000;
+  && /^[0-9]{6}$/.test(guestPin) && guestUntil > Date.now() && guestUntil <= Date.now() + 2 * 3600_000
+  && new Date(guestUntil).toISOString() === guestUntilRaw.replace(/Z$/, '.000Z');
 let guestFailures = 0;
 let guestGrants = 0;
 const guestOpen = () => guestEnabled && Date.now() < guestUntil && guestFailures < 8 && guestGrants < 12;

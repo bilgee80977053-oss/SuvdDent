@@ -1,0 +1,5 @@
+# SuvdDent V3 Preview guest access
+
+Optional, for the isolated `suvddent-v3-preview.onrender.com` only. In the Render secret settings set `SUVDDENT_CLOUD_GUEST_PIN` to a newly generated random six-digit string (leading zeros are valid) and `SUVDDENT_CLOUD_GUEST_UNTIL` to an absolute UTC timestamp in `YYYY-MM-DDTHH:mm:ssZ` form, at most two hours beyond the gateway startup. Keep the existing long `SUVDDENT_CLOUD_DEMO_PIN` unchanged. Send the short code privately to intended attendees only. Do not put it in a URL, on the poster, in GitHub, or in logs.
+
+When the window ends, short-code sessions expire too. Short access stops after eight wrong six-digit attempts or twelve successful admissions per gateway process. Those counters reset on process restart, but the absolute expiry does not. Blank, invalid, or expired settings leave long-code access unchanged. Rotate for each event. Before rollout, check exact-commit CI, demo host/branch and the isolated DB wiring. Verify public health and the gate with synthetic traffic, without sending mail or writing appointments.
