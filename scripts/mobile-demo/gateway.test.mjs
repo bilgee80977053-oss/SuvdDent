@@ -173,3 +173,69 @@ test('Cloud mail diagnostic relay only forwards bounded and allowlisted warning 
     'database credential: private-connection-string',
   ]) assert.equal(cloudMailDiagnostic(line), null);
 });
+
+test('Temporary Preview guest code is bounded; expiry, OTP and strong fallback remain separate', async () => {
+  const dir = await mkdtemp(join(tmpdir(),'sd-short-gate-'));
+  await writeFile(join(dir,'index.html'),'Synthetic preview');
+  const listener = createServer();
+  listener.listen(0,'127.0.0.1');
+  await once(listener,'listening');
+  const port = listener.address().port;
+  await new Promise(resolve=>listener.close(resolve));
+  const hostname = 'suvddent-v3-preview.onrender.com';
+  const origin = 'https://' + hostname;
+  const long = randomBytes(24).toString('hex');
+  const guest = '074291'; // constant test fixture, never a deployed code
+  const post = {'Content-Type':'application/x-www-form-urlencoded', Origin:origin};
+  async function fixture(host, until, run) {
+    const child = spawn(process.execPath,[new URL('./gateway.mjs',import.meta.url).pathname], {
+      env:{SUVDDENT_DEMO_WEB:dir,SUVDDENT_DEMO_GATEWAY_PORT:String(port),
+        SUVDDENT_DEMO_BACKEND_PORT:String(port === 7359 ? 7360 : 7359),
+        SUVDDENT_DEMO_PIN:long,SUVDDENT_DEMO_PROOF:randomBytes(32).toString('hex'),
+        SUVDDENT_DEMO_RENDER:'1',SUVDDENT_DEMO_FUNCTIONAL:'1',SUVDDENT_DEMO_PUBLIC_ORIGIN:'https://' + host,
+        SUVDDENT_DEMO_GUEST_PIN:guest,SUVDDENT_DEMO_GUEST_UNTIL:until,
+      },stdio:['ignore','pipe','pipe'],
+    });
+    const lines=createInterface({input:child.stdout});
+    function send(path,method='GET',headers={},body) {
+      return new Promise((resolve,reject)=>{
+        const req=request({host:'127.0.0.1',port,path,method,headers:{Host:host,'X-Forwarded-Proto':'https',...headers}},
+          res=>{const chunks=[];res.on('data',c=>chunks.push(c));res.on('end',()=>resolve({status:res.statusCode,headers:res.headers,body:Buffer.concat(chunks).toString()}));});
+        req.setTimeout(3000,()=>req.destroy(Error('Timeout')));
+        req.on('error',reject);req.end(body);
+      });
+    }
+    try {
+      await Promise.race([once(lines,'line').then(([line])=>assert.equal(line,'SUVDDENT MOBILE GATEWAY BOUND')),
+        once(child,'exit').then(()=>{throw Error('Early gateway exit');})]);
+      await run(send);
+    } finally { lines.close();const exited=once(child,'exit');child.kill();await exited; }
+  }
+  const access='/__mobile_demo/access';
+  const iso=ms=>new Date(ms).toISOString().split('.')[0]+'Z';
+  try {
+    await fixture(hostname,iso(Date.now()+60_000),async send=>{
+      const page=await send('/');
+      assert.match(page.body,/inputmode="numeric"/); assert(!page.body.includes(guest));
+      assert.equal((await send('/api/Auth/verify','POST',post,'pin='+guest)).status,401);
+      assert.equal((await send(access,'POST',{...post,Origin:'https://elsewhere.invalid'},'pin='+guest)).status,403);
+      const granted=await send(access,'POST',post,'pin='+guest);
+      assert.equal(granted.status,303);
+      const cookie=granted.headers['set-cookie'][0];
+      assert.match(cookie,/Secure/);
+      const age=Number(/Max-Age=(\d+)/.exec(cookie)[1]);
+      assert(age>0 && age<=60);
+      assert.equal((await send('/','GET',{Cookie:cookie.split(';')[0]})).body,'Synthetic preview');
+      for (let i=0;i<8;i++) assert.equal((await send(access,'POST',{...post,'CF-Connecting-IP':'fixture-'+i},'pin=999999')).status,403);
+      assert.equal((await send(access,'POST',{...post,'CF-Connecting-IP':'later'},'pin='+guest)).status,403);
+      assert.equal((await send(access,'POST',post,'pin='+long)).status,303);
+    });
+    for (const [host,until] of [[hostname,iso(Date.now()-1000)],[hostname,iso(Date.now()+3*3600_000)],['other-preview.onrender.com',iso(Date.now()+60_000)]]) {
+      await fixture(host,until,async send=>{
+        assert.doesNotMatch((await send('/')).body,/inputmode="numeric"/);
+        assert.equal((await send(access,'POST',{...post,Origin:'https://'+host},'pin='+guest)).status,403);
+        assert.equal((await send(access,'POST',{...post,Origin:'https://'+host},'pin='+long)).status,303);
+      });
+    }
+  } finally {await rm(dir,{recursive:true,force:true});}
+});

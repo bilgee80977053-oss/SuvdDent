@@ -1,7 +1,7 @@
 name: SuvdDent Render cloud validation
 on:
   push:
-    branches: [feature/suvd-dent-render-cloud, feature/suvddent-v3-navy-blush, feature/suvddent-preview-public-email-otp]
+    branches: [feature/suvd-dent-render-cloud, feature/suvddent-v3-navy-blush, feature/suvddent-preview-public-email-otp, feature/suvddent-preview-temporary-guest-code]
   workflow_dispatch:
 permissions:
   contents: read
@@ -23,7 +23,7 @@ jobs:
       - run: node --test scripts/mobile-demo/gateway.test.mjs
   v3-flutter-acceptance:
     name: SuvdDent 3.0 Flutter and local client/API acceptance
-    if: github.ref == 'refs/heads/feature/suvddent-v3-navy-blush'
+    if: github.ref == 'refs/heads/feature/suvddent-v3-navy-blush' || github.ref == 'refs/heads/feature/suvddent-preview-temporary-guest-code'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
