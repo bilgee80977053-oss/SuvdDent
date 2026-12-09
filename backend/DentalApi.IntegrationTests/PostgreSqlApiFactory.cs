@@ -40,6 +40,7 @@ internal sealed class PostgreSqlApiFactory : WebApplicationFactory<Program>
     internal Service ServiceB { get; private set; } = null!;
     internal PlatformAccount Platform { get; private set; } = null!;
     private bool cleaned;
+    private bool disposableRehearsal;
     private PostgreSqlApiFactory(string connectionString) => this.connectionString = connectionString;
 
     internal static async Task<PostgreSqlApiFactory> StartAsync()
@@ -53,6 +54,14 @@ internal sealed class PostgreSqlApiFactory : WebApplicationFactory<Program>
             await app.DisposeAsync();
             throw new InvalidOperationException("PostgreSQL synthetic fixture setup failed; inspect the schema and permissions. Credentials and provider details are suppressed.");
         }
+    }
+
+    internal static async Task<PostgreSqlApiFactory> StartRehearsalAsync(PostgreSqlRecoveryTarget target)
+    {
+        await target.VerifyAsync();
+        var app = new PostgreSqlApiFactory(target.ConnectionString) { disposableRehearsal = true };
+        try { await app.SeedAsync(); return app; }
+        catch { await app.DisposeAsync(); throw; }
     }
 
     internal PostgreSqlAppDbContext Context(params IInterceptor[] interceptors) =>
@@ -171,7 +180,7 @@ internal sealed class PostgreSqlApiFactory : WebApplicationFactory<Program>
 
     public override async ValueTask DisposeAsync()
     {
-        try { await CleanupAsync(); }
+        try { if (!disposableRehearsal) await CleanupAsync(); }
         finally { await base.DisposeAsync(); }
     }
 

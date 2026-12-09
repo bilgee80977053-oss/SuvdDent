@@ -9,6 +9,7 @@ import '../app/clinical_widgets.dart';
 import '../app/form_accessibility.dart';
 import '../app/midnight_auth.dart';
 import '../app/midnight_motion.dart';
+import '../app/navy_blush_patient.dart';
 import 'dental_api.dart';
 import 'live_flow_controller.dart';
 import 'models.dart';
@@ -177,6 +178,8 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
     super.dispose();
   }
 
+  bool get navyBlush => NavyBlushColors.active(context);
+
   bool get usesMidnightAuth =>
       widget.settings.usesMidnightUi && flow.session == null;
 
@@ -217,11 +220,11 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
           ? AutovalidateMode.onUnfocus
           : AutovalidateMode.disabled,
       style: usesMidnightAuth
-          ? const TextStyle(color: MidnightAuthColors.ink)
+          ? TextStyle(color: MidnightColors.textOf(context))
           : null,
-      cursorColor: usesMidnightAuth ? MidnightAuthColors.ice : null,
+      cursorColor: usesMidnightAuth ? MidnightColors.accentOf(context) : null,
       decoration:
-          (usesMidnightAuth
+          (usesMidnightAuth && !navyBlush
                   ? midnightAuthDecoration(label)
                   : InputDecoration(labelText: label))
               .copyWith(
@@ -265,16 +268,14 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
         ? OutlinedButton(
             onPressed: onPressed,
             style: OutlinedButton.styleFrom(
-              foregroundColor: usesMidnightAuth
-                  ? MidnightAuthColors.ice
-                  : MidnightColors.accentOf(context),
+              foregroundColor: MidnightColors.accentOf(context),
               backgroundColor: usesMidnightAuth
-                  ? MidnightAuthColors.field
+                  ? MidnightColors.surfaceOf(context)
                   : null,
               minimumSize: const Size.fromHeight(52),
               side: BorderSide(
                 color: usesMidnightAuth
-                    ? MidnightAuthColors.border
+                    ? MidnightColors.lineOf(context)
                     : MidnightColors.lineOf(context),
               ),
               shape: RoundedRectangleBorder(
@@ -287,9 +288,10 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
             onPressed: onPressed,
             style: usesMidnightAuth
                 ? FilledButton.styleFrom(
-                    backgroundColor: MidnightAuthColors.action,
-                    foregroundColor: MidnightAuthColors.canvas,
-                    minimumSize: const Size(48, 52),
+                    backgroundColor: MidnightColors.solidOf(context),
+                    foregroundColor: MidnightColors.onSolidOf(context),
+                    alignment: navyBlush ? Alignment.centerLeft : null,
+                    minimumSize: Size(48, navyBlush ? 58 : 52),
                   )
                 : null,
             child: Text(label),
@@ -354,37 +356,42 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
       ? null
       : 'Зөвхөн @example.invalid төгсгөлтэй жишээ хаяг ашиглана уу.';
 
+  void setAuthRegistration(bool value) => setState(() {
+    registering = value;
+    recoveringEmail = false;
+    password.clear();
+    confirmPassword.clear();
+    visiblePasswords.remove(password);
+    visiblePasswords.remove(confirmPassword);
+  });
+
   Widget auth() => Card(
+    color: navyBlush ? Colors.transparent : null,
+    shape: navyBlush ? const RoundedRectangleBorder() : null,
     child: AutofillGroup(
       onDisposeAction: AutofillContextAction.cancel,
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: navyBlush ? EdgeInsets.zero : const EdgeInsets.all(16),
         child: Form(
           key: authKey,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              SegmentedButton<bool>(
-                direction: MediaQuery.textScalerOf(context).scale(14) >= 22
-                    ? Axis.vertical
-                    : Axis.horizontal,
-                segments: const [
-                  ButtonSegment(value: false, label: Text('Нэвтрэх')),
-                  ButtonSegment(value: true, label: Text('Бүртгүүлэх')),
-                ],
-                selected: {registering},
-                onSelectionChanged: flow.busy
-                    ? null
-                    : (v) => setState(() {
-                        registering = v.first;
-                        recoveringEmail = false;
-                        password.clear();
-                        confirmPassword.clear();
-                        visiblePasswords.remove(password);
-                        visiblePasswords.remove(confirmPassword);
-                      }),
-              ),
-              const SizedBox(height: 20),
+              if (!navyBlush)
+                SegmentedButton<bool>(
+                  direction: MediaQuery.textScalerOf(context).scale(14) >= 22
+                      ? Axis.vertical
+                      : Axis.horizontal,
+                  segments: const [
+                    ButtonSegment(value: false, label: Text('Нэвтрэх')),
+                    ButtonSegment(value: true, label: Text('Бүртгүүлэх')),
+                  ],
+                  selected: {registering},
+                  onSelectionChanged: flow.busy
+                      ? null
+                      : (v) => setAuthRegistration(v.first),
+                ),
+              if (!navyBlush) const SizedBox(height: 20),
               if (registering) ...[
                 field(
                   name,
@@ -469,6 +476,13 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
               ),
               if (flow.registration != null && emailCodeAccepted)
                 button('Ирсэн кодыг оруулах', returnToOtp, secondary: true),
+              if (navyBlush)
+                NavyBlushProfileAction(
+                  label: registering ? 'Нэвтрэх хэсэг рүү буцах' : 'Бүртгүүлэх',
+                  onTap: flow.busy
+                      ? null
+                      : () => setAuthRegistration(!registering),
+                ),
               if (!registering && !widget.settings.isPublicDemo)
                 button(
                   recoveringEmail
@@ -802,7 +816,7 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
                               decoration: BoxDecoration(
                                 color: usesMidnightAuth
                                     ? (index < code.text.length
-                                          ? MidnightAuthColors.field
+                                          ? MidnightColors.surfaceOf(context)
                                           : MidnightAuthColors.surface)
                                     : (index < code.text.length
                                           ? AppColors.sky
@@ -814,7 +828,7 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
                                             ? MidnightAuthColors.ice
                                             : AppColors.blue)
                                       : (usesMidnightAuth
-                                            ? MidnightAuthColors.border
+                                            ? MidnightColors.lineOf(context)
                                             : AppColors.line),
                                   width: otpFocus.hasFocus && index == position
                                       ? 2
@@ -952,72 +966,125 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
     );
   }
 
-  Widget profile() => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      if (flow.patient != null) ...[
-        ClinicalInfoPanel(
-          title: flow.patient!.fullName,
-          children: [
-            ClinicalDetail('Утас', flow.patient!.phone),
-            if (flow.patient!.dateOfBirth case final birth?)
-              ClinicalDetail('Төрсөн огноо', birth),
-            if (flow.patient!.address case final address?)
-              ClinicalDetail('Хаяг', address),
-          ],
-        ),
-        const SizedBox(height: 10),
-        button(
-          'Профайлын мэдээлэл засах',
-          openProfileSettings,
-          secondary: true,
-        ),
-        button('Үйлчилгээ авах', showProfile ? goToBooking : flow.loadServices),
-      ] else if (flow.profileMissing)
-        Form(
-          key: profileKey,
-          child: Column(
+  Widget profile() {
+    final patient = flow.patient;
+    if (navyBlush && patient != null && showProfile) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          NavyBlushProfileCard(
+            fullName: patient.fullName,
+            phone: patient.phone,
+          ),
+          const SizedBox(height: 26),
+          Text(
+            'Бүртгэл ба тохиргоо',
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+          const SizedBox(height: 12),
+          NavyBlushProfileAction(
+            label: 'Профайлын мэдээлэл засах',
+            onTap: flow.busy ? null : openProfileSettings,
+          ),
+          NavyBlushProfileAction(
+            label: 'Миний захиалгууд',
+            onTap: flow.busy ? null : openHistory,
+          ),
+          NavyBlushProfileAction(
+            label: 'Мэдэгдэл',
+            onTap: flow.busy ? null : openAppointmentNotices,
+          ),
+          NavyBlushProfileAction(
+            label: 'Мэдэгдлийн тохиргоо',
+            onTap: flow.busy ? null : openNotificationSettings,
+          ),
+          button('Үйлчилгээ авах', goToBooking),
+          button(
+            'Профайлыг шинэчлэх',
+            () => flow.loadProfile(advance: false),
+            secondary: true,
+          ),
+        ],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (flow.patient != null) ...[
+          ClinicalInfoPanel(
+            title: flow.patient!.fullName,
             children: [
-              const Text(
-                'Таны өвчтөний бүртгэл олдсонгүй. Бүртгэлээ үүсгэнэ үү.',
-              ),
-              field(
-                name,
-                widget.settings.isPublicDemo ? 'Жишээ нэр' : 'Овог нэр',
-              ),
-              field(
-                phone,
-                widget.settings.isPublicDemo ? 'Жишээ утас' : 'Утас',
-                keyboard: TextInputType.phone,
-                validate: widget.settings.isPublicDemo
-                    ? (value) =>
-                          RegExp(r'^0000[0-9]{4}$').hasMatch(value.trim())
-                          ? null
-                          : '00001234 шиг жишээ дугаар оруулна уу.'
-                    : null,
-              ),
-              button('Миний профайл үүсгэх', () async {
-                if (profileKey.currentState!.validate()) {
-                  final session = flow.session;
-                  await flow.createProfile(name.text.trim(), phone.text.trim());
-                  if (mounted && identical(flow.session, session)) {
-                    await continueSelectedTreatment();
-                  }
-                }
-              }),
+              ClinicalDetail('Утас', flow.patient!.phone),
+              if (flow.patient!.dateOfBirth case final birth?)
+                ClinicalDetail('Төрсөн огноо', birth),
+              if (flow.patient!.address case final address?)
+                ClinicalDetail('Хаяг', address),
             ],
           ),
+          const SizedBox(height: 10),
+          button(
+            'Профайлын мэдээлэл засах',
+            openProfileSettings,
+            secondary: true,
+          ),
+          button(
+            'Үйлчилгээ авах',
+            showProfile ? goToBooking : flow.loadServices,
+          ),
+        ] else if (flow.profileMissing)
+          Form(
+            key: profileKey,
+            child: Column(
+              children: [
+                const Text(
+                  'Таны өвчтөний бүртгэл олдсонгүй. Бүртгэлээ үүсгэнэ үү.',
+                ),
+                field(
+                  name,
+                  widget.settings.isPublicDemo ? 'Жишээ нэр' : 'Овог нэр',
+                ),
+                field(
+                  phone,
+                  widget.settings.isPublicDemo ? 'Жишээ утас' : 'Утас',
+                  keyboard: TextInputType.phone,
+                  validate: widget.settings.isPublicDemo
+                      ? (value) =>
+                            RegExp(r'^0000[0-9]{4}$').hasMatch(value.trim())
+                            ? null
+                            : '00001234 шиг жишээ дугаар оруулна уу.'
+                      : null,
+                ),
+                button('Миний профайл үүсгэх', () async {
+                  if (profileKey.currentState!.validate()) {
+                    final session = flow.session;
+                    await flow.createProfile(
+                      name.text.trim(),
+                      phone.text.trim(),
+                    );
+                    if (mounted && identical(flow.session, session)) {
+                      await continueSelectedTreatment();
+                    }
+                  }
+                }),
+              ],
+            ),
+          ),
+        button('Профайлыг шинэчлэх', () async {
+          final session = flow.session;
+          await flow.loadProfile(advance: !showProfile);
+          if (mounted && identical(flow.session, session)) {
+            await continueSelectedTreatment();
+          }
+        }, secondary: true),
+        button(
+          'Мэдэгдлийн тохиргоо',
+          openNotificationSettings,
+          secondary: true,
         ),
-      button('Профайлыг шинэчлэх', () async {
-        final session = flow.session;
-        await flow.loadProfile(advance: !showProfile);
-        if (mounted && identical(flow.session, session)) {
-          await continueSelectedTreatment();
-        }
-      }, secondary: true),
-      button('Мэдэгдлийн тохиргоо', openNotificationSettings, secondary: true),
-    ],
-  );
+      ],
+    );
+  }
+
   Future<void> openEducationalInfo(String category) async {
     if (widget.settings.usesMidnightUi && flow.busy) return;
     final session = flow.session;
@@ -1293,6 +1360,18 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
     await selectBookingDate(result);
   }
 
+  Widget pageMotion({
+    required Widget child,
+    int milliseconds = 420,
+    double distance = 24,
+  }) => navyBlush
+      ? NavyBlushEnter(
+          milliseconds: milliseconds,
+          distance: distance,
+          child: child,
+        )
+      : child;
+
   Widget slots() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
@@ -1306,10 +1385,14 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
         'Эцсийн боломжийг сервер баталгаажуулна.',
       ),
       const SizedBox(height: 16),
-      ClinicalCalendarPicker(
-        selectedDate: DateTime.parse(flow.date),
-        enabled: !flow.busy && !flow.uncertainBooking,
-        onSelected: selectBookingDate,
+      pageMotion(
+        milliseconds: 380,
+        distance: 10,
+        child: ClinicalCalendarPicker(
+          selectedDate: DateTime.parse(flow.date),
+          enabled: !flow.busy && !flow.uncertainBooking,
+          onSelected: selectBookingDate,
+        ),
       ),
       const SizedBox(height: 12),
       button(
@@ -1324,6 +1407,11 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
         enabled: !flow.uncertainBooking,
       ),
       if (flow.availability != null) ...[
+        if (navyBlush)
+          Text(
+            'Захиалах боломжтой цаг',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
         Text(LiveLabels.zone(flow.availability!.timeZoneId)),
         const SizedBox(height: 16),
         if (flow.availability!.slots.isEmpty)
@@ -1639,122 +1727,161 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
     'Мэдээллээ хянаад захиалгаа баталгаажуулна уу.',
   ][flow.step];
 
-  Widget home() => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      ClinicalPageIntro(
-        eyebrow: widget.settings.isPublicDemo
-            ? 'Дархан-Уул • SuvdDent'
-            : 'Дархан-Уул • Suvd Dent',
-        title: 'Сайн байна уу!',
-        description: 'Таны инээмсэглэл бидний урам зориг.',
-      ),
-      if (widget.settings.isAcademic) ...[
-        const SizedBox(height: 10),
-        const Text(
-          'Сургалтын хувилбар',
-          style: TextStyle(color: AppColors.blue, fontWeight: FontWeight.w700),
+  Appointment? get _knownUpcoming {
+    final indexed = <int, Appointment>{};
+    final recent = flow.appointment;
+    if (recent != null) indexed[recent.id] = recent;
+    for (final item in flow.history?.items ?? const <Appointment>[]) {
+      indexed[item.id] = item;
+    }
+    final now = DateTime.now();
+    final values =
+        indexed.values
+            .where(
+              (item) =>
+                  item.status == 'Confirmed' && item.startUtc.isAfter(now),
+            )
+            .toList()
+          ..sort((a, b) => a.startUtc.compareTo(b.startUtc));
+    return values.firstOrNull;
+  }
+
+  Widget home() {
+    if (navyBlush) {
+      final upcoming = _knownUpcoming;
+      return NavyBlushDashboard(
+        onBook: flow.busy ? null : goToBooking,
+        onHistory: flow.busy || flow.session == null ? null : openHistory,
+        onServices: flow.busy ? null : goToBooking,
+        upcomingTitle: upcoming?.serviceName,
+        upcomingWhen: upcoming == null
+            ? null
+            : local(upcoming.startUtc, upcoming.clinicTimeZoneId),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ClinicalPageIntro(
+          eyebrow: widget.settings.isPublicDemo
+              ? 'Дархан-Уул • SuvdDent'
+              : 'Дархан-Уул • Suvd Dent',
+          title: 'Сайн байна уу!',
+          description: 'Таны инээмсэглэл бидний урам зориг.',
         ),
-      ],
-      const SizedBox(height: 25),
-      ClinicalHero(onBook: goToBooking, enabled: !flow.busy),
-      const SizedBox(height: 26),
-      Text('Үйлчилгээнүүд', style: Theme.of(context).textTheme.titleLarge),
-      const SizedBox(height: 16),
-      Row(
-        children: [
-          ClinicalFeatureTile(
-            icon: Icons.medical_services_outlined,
-            label: 'Үзлэг',
-            onTap: () => openEducationalInfo('Шүдний үзлэг'),
-          ),
-          const SizedBox(width: 8),
-          ClinicalFeatureTile(
-            icon: Icons.auto_awesome_outlined,
-            label: 'Цэвэрлэгээ',
-            onTap: () => openEducationalInfo('Шүдний чулуу цэвэрлэгээ'),
-          ),
-          const SizedBox(width: 8),
-          ClinicalFeatureTile(
-            icon: Icons.favorite_border,
-            label: 'Эмчилгээ',
-            onTap: () => openEducationalInfo('Цоорлын эмчилгээ'),
+        if (widget.settings.isAcademic) ...[
+          const SizedBox(height: 10),
+          const Text(
+            'Сургалтын хувилбар',
+            style: TextStyle(
+              color: AppColors.blue,
+              fontWeight: FontWeight.w700,
+            ),
           ),
         ],
-      ),
-      const SizedBox(height: 14),
-      OutlinedButton.icon(
-        onPressed: () => showModalBottomSheet<void>(
-          context: context,
-          showDragHandle: true,
-          isScrollControlled: true,
-          backgroundColor: MidnightColors.canvasOf(context),
-          builder: (sheetContext) => SafeArea(
-            child: FractionallySizedBox(
-              heightFactor: 0.8,
-              child: ListView(
-                padding: const EdgeInsets.all(22),
-                children: [
-                  Text(
-                    'Шүдний эмчилгээний мэдээлэл',
-                    style: Theme.of(sheetContext).textTheme.titleLarge,
-                  ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Доорх нь ерөнхий танилцуулга. Үйлчилгээг захиалах '
-                    'боломж эмнэлгийн бодит каталогоос хамаарна.',
-                    style: TextStyle(color: AppColors.muted),
-                  ),
-                  const SizedBox(height: 18),
-                  for (final topic in DentalKnowledge.overview)
-                    ClinicalChoiceCard(
-                      label: topic.name,
-                      subtitle: topic.summary,
-                      selected: false,
-                      onTap: () {
-                        Navigator.pop(sheetContext);
-                        openEducationalInfo(topic.name);
-                      },
-                      icon: Icons.book_outlined,
+        const SizedBox(height: 25),
+        ClinicalHero(onBook: goToBooking, enabled: !flow.busy),
+        const SizedBox(height: 26),
+        Text('Үйлчилгээнүүд', style: Theme.of(context).textTheme.titleLarge),
+        const SizedBox(height: 16),
+        Row(
+          children: [
+            ClinicalFeatureTile(
+              icon: Icons.medical_services_outlined,
+              label: 'Үзлэг',
+              onTap: () => openEducationalInfo('Шүдний үзлэг'),
+            ),
+            const SizedBox(width: 8),
+            ClinicalFeatureTile(
+              icon: Icons.auto_awesome_outlined,
+              label: 'Цэвэрлэгээ',
+              onTap: () => openEducationalInfo('Шүдний чулуу цэвэрлэгээ'),
+            ),
+            const SizedBox(width: 8),
+            ClinicalFeatureTile(
+              icon: Icons.favorite_border,
+              label: 'Эмчилгээ',
+              onTap: () => openEducationalInfo('Цоорлын эмчилгээ'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        OutlinedButton.icon(
+          onPressed: () => showModalBottomSheet<void>(
+            context: context,
+            showDragHandle: true,
+            isScrollControlled: true,
+            backgroundColor: MidnightColors.canvasOf(context),
+            builder: (sheetContext) => SafeArea(
+              child: FractionallySizedBox(
+                heightFactor: 0.8,
+                child: ListView(
+                  padding: const EdgeInsets.all(22),
+                  children: [
+                    Text(
+                      'Шүдний эмчилгээний мэдээлэл',
+                      style: Theme.of(sheetContext).textTheme.titleLarge,
                     ),
-                ],
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Доорх нь ерөнхий танилцуулга. Үйлчилгээг захиалах '
+                      'боломж эмнэлгийн бодит каталогоос хамаарна.',
+                      style: TextStyle(color: AppColors.muted),
+                    ),
+                    const SizedBox(height: 18),
+                    for (final topic in DentalKnowledge.overview)
+                      ClinicalChoiceCard(
+                        label: topic.name,
+                        subtitle: topic.summary,
+                        selected: false,
+                        onTap: () {
+                          Navigator.pop(sheetContext);
+                          openEducationalInfo(topic.name);
+                        },
+                        icon: Icons.book_outlined,
+                      ),
+                  ],
+                ),
               ),
             ),
           ),
+          icon: const Icon(Icons.menu_book_outlined),
+          label: const Text('Бүх төрлийн эмчилгээний тайлбар'),
         ),
-        icon: const Icon(Icons.menu_book_outlined),
-        label: const Text('Бүх төрлийн эмчилгээний тайлбар'),
-      ),
-      const SizedBox(height: 26),
-      Text('Таны дараагийн цаг', style: Theme.of(context).textTheme.titleLarge),
-      const SizedBox(height: 16),
-      ClinicalInfoPanel(
-        title: flow.appointment?.status == 'Confirmed'
-            ? 'Таны захиалга баталгаажсан'
-            : 'Одоогоор идэвхтэй захиалга харагдахгүй',
-        children: [
-          Text(
-            flow.session == null
-                ? 'Цаг захиалахын тулд эхлээд нэвтэрнэ үү.'
-                : flow.appointment?.status != 'Confirmed'
-                ? 'Миний цаг хэсгээс захиалгаа шалгана уу.'
-                : local(
-                    flow.appointment!.startUtc,
-                    flow.appointment!.clinicTimeZoneId,
-                  ),
-            style: const TextStyle(color: AppColors.muted),
-          ),
-        ],
-      ),
-      const SizedBox(height: 24),
-      Text(
-        widget.settings.isSandboxCatalog
-            ? 'Үйлчилгээ, эмч, цагийн мэдээлэл нь сургалтын жишээ.'
-            : 'Үйлчилгээ, эмч, цагийн мэдээллийг эмнэлгийн LIVE системээс авна.',
-        style: const TextStyle(fontSize: 12, color: AppColors.muted),
-      ),
-    ],
-  );
+        const SizedBox(height: 26),
+        Text(
+          'Таны дараагийн цаг',
+          style: Theme.of(context).textTheme.titleLarge,
+        ),
+        const SizedBox(height: 16),
+        ClinicalInfoPanel(
+          title: flow.appointment?.status == 'Confirmed'
+              ? 'Таны захиалга баталгаажсан'
+              : 'Одоогоор идэвхтэй захиалга харагдахгүй',
+          children: [
+            Text(
+              flow.session == null
+                  ? 'Цаг захиалахын тулд эхлээд нэвтэрнэ үү.'
+                  : flow.appointment?.status != 'Confirmed'
+                  ? 'Миний цаг хэсгээс захиалгаа шалгана уу.'
+                  : local(
+                      flow.appointment!.startUtc,
+                      flow.appointment!.clinicTimeZoneId,
+                    ),
+              style: const TextStyle(color: AppColors.muted),
+            ),
+          ],
+        ),
+        const SizedBox(height: 24),
+        Text(
+          widget.settings.isSandboxCatalog
+              ? 'Үйлчилгээ, эмч, цагийн мэдээлэл нь сургалтын жишээ.'
+              : 'Үйлчилгээ, эмч, цагийн мэдээллийг эмнэлгийн LIVE системээс авна.',
+          style: const TextStyle(fontSize: 12, color: AppColors.muted),
+        ),
+      ],
+    );
+  }
 
   Widget bookingReview() {
     if (flow.slot == null ||
@@ -1890,7 +2017,7 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
     }
     if (section == _PatientSection.booking && flow.session == null) {
       openHome();
-      if (usesMidnightAuth) openMidnightOnboarding();
+      if (usesMidnightAuth && !navyBlush) openMidnightOnboarding();
       return;
     }
     selectSection(_sections[_sections.length - 2]);
@@ -1924,7 +2051,7 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
   void goToBooking() {
     if (flow.busy) return;
     if (usesMidnightAuth && section == _PatientSection.home) {
-      if (!showMidnightOnboarding) {
+      if (!showMidnightOnboarding && !navyBlush) {
         openMidnightOnboarding();
         return;
       }
@@ -1981,6 +2108,9 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
       );
     }
     if (usesMidnightAuth && (section == _PatientSection.home)) {
+      if (navyBlush) {
+        return NavyBlushWelcome(onContinue: flow.busy ? null : goToBooking);
+      }
       return MidnightWelcome(
         onContinue: openMidnightOnboarding,
         enabled: !flow.busy,
@@ -2015,7 +2145,17 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (usesMidnightAuth && (flow.step == 1 || flow.step == 2))
+        if (navyBlush &&
+            usesMidnightAuth &&
+            flow.step == 1 &&
+            !reviewingRegistrationEmail)
+          NavyBlushAuthHeader(
+            title: registering ? 'Бүртгэл үүсгэх' : 'Нэвтрэх',
+            body: registering
+                ? 'Баталгаажуулах код таны имэйл хаягт ирнэ.'
+                : 'Имэйл хаяг эсвэл утасны дугаар, нууц үгээ оруулна уу.',
+          )
+        else if (usesMidnightAuth && (flow.step == 1 || flow.step == 2))
           MidnightAuthIntro(
             isPublicDemo: widget.settings.isPublicDemo,
             stage: reviewingRegistrationEmail
@@ -2035,7 +2175,11 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
                 (showProfile || flow.step == 3
                     ? 'Миний бүртгэл'
                     : 'Suvd Dent · Бүртгэл'),
-            title: showProfile ? titles[3] : bookingTitles[flow.step] ?? title,
+            title: showProfile
+                ? titles[3]
+                : navyBlush && flow.step == 6
+                ? 'Цаг захиалах'
+                : bookingTitles[flow.step] ?? title,
             titleKey: const ValueKey('screen-title'),
             description: showProfile || isBooking
                 ? null
@@ -2119,7 +2263,9 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
       if (!didPop) navigateBack();
     },
     child: Scaffold(
-      appBar: showMidnightOnboarding
+      appBar: navyBlush && !canNavigateBack && flow.session == null
+          ? null
+          : showMidnightOnboarding
           ? AppBar(
               automaticallyImplyLeading: false,
               backgroundColor: MidnightAuthColors.canvas,
@@ -2168,7 +2314,9 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
             Expanded(
               child: Center(
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 760),
+                  constraints: BoxConstraints(
+                    maxWidth: navyBlush && flow.step != 0 ? 630 : 760,
+                  ),
                   child: showMidnightOnboarding
                       ? MidnightOnboarding(
                           onStart: goToBooking,
@@ -2178,9 +2326,21 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
                           controller: historyScroll,
                           key: ValueKey((section, flow.step)),
                           padding: EdgeInsets.fromLTRB(
-                            MediaQuery.sizeOf(context).width < 400 ? 16 : 24,
-                            24,
-                            MediaQuery.sizeOf(context).width < 400 ? 16 : 24,
+                            navyBlush
+                                ? (MediaQuery.sizeOf(context).width < 375
+                                      ? 16
+                                      : 25)
+                                : MediaQuery.sizeOf(context).width < 400
+                                ? 16
+                                : 24,
+                            navyBlush && flow.step == 0 ? 10 : 24,
+                            navyBlush
+                                ? (MediaQuery.sizeOf(context).width < 375
+                                      ? 16
+                                      : 25)
+                                : MediaQuery.sizeOf(context).width < 400
+                                ? 16
+                                : 24,
                             30,
                           ),
                           children: [
@@ -2212,8 +2372,16 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
           ],
         ),
       ),
-      bottomNavigationBar: showMidnightOnboarding
+      bottomNavigationBar:
+          showMidnightOnboarding || (navyBlush && flow.session == null)
           ? null
+          : navyBlush
+          ? NavyBlushNavigation(
+              index: showHistory ? 1 : section.index,
+              onHome: flow.busy ? null : openHome,
+              onBook: flow.busy ? null : goToBooking,
+              onProfile: flow.session == null || flow.busy ? null : openProfile,
+            )
           : ClinicalNavigation(
               activeIndex: section.index,
               onHome: flow.busy ? null : openHome,

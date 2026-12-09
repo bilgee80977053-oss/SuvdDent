@@ -40,6 +40,19 @@ let edge = localOnly
     ? exactHttps(env.SUVDDENT_DEMO_PUBLIC_ORIGIN)
     : null;
 if (!edge && !originFile) throw Error('Mobile demo requires an exact HTTPS origin or private origin handoff');
+// The classroom code is opt-in for this isolated host only. Expired or
+// malformed optional settings fall back to the existing strong access code.
+const guestMaxLifetimeMs = 24 * 3600_000;
+const guestPin = env.SUVDDENT_DEMO_GUEST_PIN ?? '';
+const guestUntilRaw = env.SUVDDENT_DEMO_GUEST_UNTIL ?? '';
+const guestUntil = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(guestUntilRaw)
+  ? Date.parse(guestUntilRaw) : NaN;
+const guestEnabled = render && functional && edge?.origin === 'https://suvddent-v3-preview.onrender.com'
+  && /^[0-9]{6}$/.test(guestPin) && guestUntil > Date.now() && guestUntil <= Date.now() + guestMaxLifetimeMs
+  && new Date(guestUntil).toISOString() === guestUntilRaw.replace(/Z$/, '.000Z');
+let guestFailures = 0;
+let guestGrants = 0;
+const guestOpen = () => guestEnabled && Date.now() < guestUntil && guestFailures < 8 && guestGrants < 12;
 async function currentEdge() {
   if (edge) return edge;
   const file = await stat(originFile).catch(()=>null);
@@ -86,8 +99,11 @@ function landing(res, failed = false) {
 <body><main><small>SuvdDent</small><h1>${functional ? 'Гар утсанд нэвтрэх' : 'Гар утасны туршилт'}</h1>
 <p>${functional ? 'Баталгаажуулах кодыг зөвшөөрсөн имэйл хаягаар илгээнэ. Эмнэлгийн бодит өгөгдөл бүү оруул.' : 'Зөвхөн зохиомол мэдээлэл ашиглана. Бодит имэйл илгээхгүй.'}</p>
 ${failed ? '<p role="alert">Хандалтын код таарахгүй байна.</p>' : ''}
+${guestOpen() ? `<form method="post" action="/__mobile_demo/access"><label for="guest-pin">Түр 6 оронтой демо код</label>
+<input id="guest-pin" name="pin" type="password" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" autocomplete="off" required><button>Демо нээх</button></form>
+<details><summary>Урт хандалтын код ашиглах</summary>` : ''}
 <form method="post" action="/__mobile_demo/access"><label for="pin">Демо хандалтын код</label>
-<input id="pin" name="pin" type="password" autocomplete="off" maxlength="96" required><button>Демо нээх</button></form></main></body></html>`, 'text/html; charset=utf-8');
+<input id="pin" name="pin" type="password" autocomplete="off" maxlength="96" required><button>Демо нээх</button></form>${guestOpen() ? '</details>' : ''}</main></body></html>`, 'text/html; charset=utf-8');
 }
 async function readBody(req, cap) {
   const declared = req.headers['content-length'];
@@ -166,9 +182,16 @@ const server = createServer({maxHeaderSize:16*1024, requestTimeout:25_000, heade
       for (const [key, until] of sessions) if (until <= Date.now()) sessions.delete(key);
       if (!rateLimit(req) || sessions.size >= 256) return write(res,429,'Түр хүлээгээд дахин оролдоно уу.');
       const body = await readBody(req,512);
-      if (!body || !safeEqual(new URLSearchParams(body.toString()).get('pin'),pin)) return landing(res,true);
+      const supplied = body && new URLSearchParams(body.toString()).get('pin');
+      const isGuest = /^[0-9]{6}$/.test(supplied ?? '');
+      if (isGuest) {
+        if (!guestOpen()) return landing(res,true);
+        if (!safeEqual(supplied,guestPin)) { guestFailures++; return landing(res,true); }
+        guestGrants++;
+      } else if (!safeEqual(supplied,pin)) return landing(res,true);
       const session = randomBytes(32).toString('hex');
-      const until = render ? Date.now() + ttl * 1000 : expires;
+      const maxSessionUntil = render ? Date.now() + ttl * 1000 : expires;
+      const until = isGuest ? Math.min(guestUntil, maxSessionUntil) : maxSessionUntil;
       sessions.set(session,until);
       res.setHeader('Set-Cookie',`${cookie}=${session}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${Math.floor((until-Date.now())/1000)}${localOnly ? '' : '; Secure'}`);
       res.setHeader('Location','/');

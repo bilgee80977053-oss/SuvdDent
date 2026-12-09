@@ -94,6 +94,10 @@ createInterface({ input: backend.stdout }).on('line', line => {
       SUVDDENT_DEMO_RENDER: '1', SUVDDENT_DEMO_FUNCTIONAL: '1',
       SUVDDENT_DEMO_PUBLIC_ORIGIN: origin, SUVDDENT_DEMO_WEB: app('web'),
       SUVDDENT_DEMO_PIN: pin, SUVDDENT_DEMO_PROOF: proof,
+      ...(origin === 'https://suvddent-v3-preview.onrender.com' ? {
+        SUVDDENT_DEMO_GUEST_PIN: env.SUVDDENT_CLOUD_GUEST_PIN ?? '',
+        SUVDDENT_DEMO_GUEST_UNTIL: env.SUVDDENT_CLOUD_GUEST_UNTIL ?? '',
+      } : {}),
       SUVDDENT_DEMO_GATEWAY_PORT: String(webPort), SUVDDENT_DEMO_BACKEND_PORT: String(apiPort),
     },
     stdio: ['ignore', 'inherit', 'inherit'],
