@@ -230,7 +230,20 @@ test('Temporary Preview guest code is bounded; expiry, OTP and strong fallback r
       assert.equal((await send(access,'POST',{...post,'CF-Connecting-IP':'later'},'pin='+guest)).status,403);
       assert.equal((await send(access,'POST',post,'pin='+long)).status,303);
     });
-    for (const [host,until] of [[hostname,iso(Date.now()-1000)],[hostname,iso(Date.now()+3*3600_000)],['other-preview.onrender.com',iso(Date.now()+60_000)]]) {
+    await fixture(hostname,iso(Date.now()+24*3600_000),async send=>{
+      assert.match((await send('/')).body,/inputmode="numeric"/);
+      for (let i=0;i<12;i++) {
+        const granted=await send(access,'POST',{...post,'CF-Connecting-IP':'admission-'+i},'pin='+guest);
+        assert.equal(granted.status,303);
+        const cookie=granted.headers['set-cookie'][0];
+        assert.match(cookie,/HttpOnly; SameSite=Strict/);
+        const age=Number(/Max-Age=(\d+)/.exec(cookie)[1]);
+        assert(age>0 && age<=4*3600);
+      }
+      assert.equal((await send(access,'POST',post,'pin='+guest)).status,403);
+      assert.equal((await send(access,'POST',post,'pin='+long)).status,303);
+    });
+    for (const [host,until] of [[hostname,iso(Date.now()-1000)],[hostname,iso(Date.now()+24*3600_000+60_000)],['other-preview.onrender.com',iso(Date.now()+60_000)]]) {
       await fixture(host,until,async send=>{
         assert.doesNotMatch((await send('/')).body,/inputmode="numeric"/);
         assert.equal((await send(access,'POST',{...post,Origin:'https://'+host},'pin='+guest)).status,403);

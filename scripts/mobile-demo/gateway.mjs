@@ -42,12 +42,13 @@ let edge = localOnly
 if (!edge && !originFile) throw Error('Mobile demo requires an exact HTTPS origin or private origin handoff');
 // The classroom code is opt-in for this isolated host only. Expired or
 // malformed optional settings fall back to the existing strong access code.
+const guestMaxLifetimeMs = 24 * 3600_000;
 const guestPin = env.SUVDDENT_DEMO_GUEST_PIN ?? '';
 const guestUntilRaw = env.SUVDDENT_DEMO_GUEST_UNTIL ?? '';
 const guestUntil = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(guestUntilRaw)
   ? Date.parse(guestUntilRaw) : NaN;
 const guestEnabled = render && functional && edge?.origin === 'https://suvddent-v3-preview.onrender.com'
-  && /^[0-9]{6}$/.test(guestPin) && guestUntil > Date.now() && guestUntil <= Date.now() + 2 * 3600_000
+  && /^[0-9]{6}$/.test(guestPin) && guestUntil > Date.now() && guestUntil <= Date.now() + guestMaxLifetimeMs
   && new Date(guestUntil).toISOString() === guestUntilRaw.replace(/Z$/, '.000Z');
 let guestFailures = 0;
 let guestGrants = 0;
@@ -189,7 +190,8 @@ const server = createServer({maxHeaderSize:16*1024, requestTimeout:25_000, heade
         guestGrants++;
       } else if (!safeEqual(supplied,pin)) return landing(res,true);
       const session = randomBytes(32).toString('hex');
-      const until = isGuest ? guestUntil : render ? Date.now() + ttl * 1000 : expires;
+      const maxSessionUntil = render ? Date.now() + ttl * 1000 : expires;
+      const until = isGuest ? Math.min(guestUntil, maxSessionUntil) : maxSessionUntil;
       sessions.set(session,until);
       res.setHeader('Set-Cookie',`${cookie}=${session}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${Math.floor((until-Date.now())/1000)}${localOnly ? '' : '; Secure'}`);
       res.setHeader('Location','/');
