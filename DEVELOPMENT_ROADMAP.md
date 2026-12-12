@@ -3,6 +3,26 @@
 Status: handover snapshot for `feature/suvd-dent-backend-completion`, 2026-11-27.
 This is a development branch, not production release approval.
 
+## Enterprise production track — 2026-12-13 (Asia/Ulaanbaatar)
+
+The [enterprise quality and acceptance baseline](docs/production/ENTERPRISE_QUALITY.md)
+is the release decision record and crosswalk for this roadmap. It adds controls
+and evidence gates without promoting the Preview, old Live, or Academic ZIP.
+The pre-existing priorities and historical evidence below remain intact.
+The latest integrated Preview is an audit **reference**, not a production base
+approved for rollout. Keep development and evidence on an isolated branch.
+
+| Stage | Initial work and exit condition |
+| --- | --- |
+| 0 — Baseline and architecture | Inventory entry points, data/tenant boundaries and dependencies; baseline CI; review contract and control gaps; lock a first safe diagnostic regression. Finish with reviewed API/data-flow inventory and named evidence owners. |
+| 1 — Security and integrity | Review role enforcement, MFA, sessions, risk and retention; prove transactional clinical audit with amendment reason, idempotency, PostgreSQL integrity, restore and rollback on controlled fixtures. No live DB, real patients, or external sends from test. |
+| 2 — Workflows and reliability | Clinic UAT scenarios on synthetic data, safe billing ledger/idempotency and data ownership, version-compatible API changes, observability and operational runbooks. Defer real payment/provider decisions to approved scope. |
+| 3 — Production qualification | Measure agreed scope against SLO and accessibility gates, rehearse rollback, close critical/high risks, obtain professional code/security/clinical/legal review, clinic UAT and explicit owner release approval. **NO-GO** until all gates pass. |
+
+Prefer an incremental modular monolith. Document a concrete dependency or
+failure boundary and protect clients with contract tests before changing it;
+do not introduce microservices or rewrite functioning workflows by default.
+
 ## Current implementation
 
 - ASP.NET Core 10 multi-tenant API with clinic and Platform identities,
