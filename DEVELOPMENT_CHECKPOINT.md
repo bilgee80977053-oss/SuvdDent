@@ -802,3 +802,12 @@ and [the OTP contract](backend/docs/REGISTRATION-OTP.md). Verify the delivered
 revision against its own CI and package evidence; prior evidence does not
 certify newer code. Classroom is in-memory and loopback only. No actual
 provider or PostgreSQL tests are authorized here.
+
+## 2026-12-13 — Enterprise quality phase 0
+
+The [quality baseline](docs/production/ENTERPRISE_QUALITY.md) records the
+`399fa8d` architecture review, P0 MFA and clinical audit reason gaps, measurable
+release gates, and historical synthetic evidence. The isolated branch extends
+the exception log/response regression; no app behavior, deployment or database
+changed. See the draft PR for exact-commit test evidence. Next: API contract and
+PHI/role inventories and a synthetic middleware-level logging check.
