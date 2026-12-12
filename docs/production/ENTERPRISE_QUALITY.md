@@ -98,3 +98,15 @@ a different release SHA.
   measured quality/security/integrity/coverage/performance and debt; distinguish
   unmeasured, failed, blocked and passed. Escalate material blockers privately,
   do not include credentials, patient identifiers, stack traces or unsafe detail.
+
+### Phase-0 dependency triage
+
+The initial .NET restore proved the API's IdentityModel dependency resolved
+`Microsoft.Bcl.Cryptography` 10.0.2, reported high by NuGet audit
+([Microsoft advisory](https://github.com/advisories/GHSA-jhxf-6qff-p2jg)).
+Pin the minimum patched 10.x package (10.0.16) and run offline CI on the
+official SDK 10.0.405 with a patched 10.0.16 runtime. Fail the CI build on
+high/critical transitive NuGet findings or unreachable advisory data; do not
+suppress findings. This is a .NET dependency gate, not a complete security scan.
+Verify a future release image/runtime by digest and version; existing Preview,
+Live and Windows artifacts were not rebuilt or changed.

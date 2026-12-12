@@ -24,7 +24,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
-          dotnet-version: '10.0.402'
+          dotnet-version: '10.0.405'
       - name: Build and run isolated .NET tests
         shell: bash
         run: |
@@ -32,7 +32,8 @@ jobs:
             echo 'PostgreSQL opt-in variables must be absent in offline CI.' >&2
             exit 1
           fi
-          dotnet build backend/NexoraDental.sln --configuration Release
+          dotnet build backend/NexoraDental.sln --configuration Release \
+            -p:NuGetAudit=true -p:NuGetAuditMode=all '-warnaserror:NU1900;NU1903;NU1904'
           dotnet test backend/NexoraDental.sln --configuration Release --no-build \
             --filter 'Category!=PostgreSqlIntegration&Category!=PostgreSqlConcurrency'
       - name: Run offline PostgreSQL helper tests
@@ -74,7 +75,7 @@ jobs:
           flutter test --no-pub
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
-          dotnet-version: '10.0.402'
+          dotnet-version: '10.0.405'
       - name: Run synthetic clinician Flutter-to-API HTTPS acceptance
         shell: bash
         run: |
@@ -183,7 +184,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
-          dotnet-version: '10.0.402'
+          dotnet-version: '10.0.405'
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: SuvdDent-academic-final
@@ -228,7 +229,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
-          dotnet-version: '10.0.402'
+          dotnet-version: '10.0.405'
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: SuvdDent-functional-windows
