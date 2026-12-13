@@ -16,6 +16,42 @@ public sealed class StaffInvitationTests
         new("Invited Doctor", "invited-doctor@example.invalid");
 
     [Fact]
+    public async Task Staff_directory_exposes_only_own_clinic_doctors_and_the_allowed_fields()
+    {
+        const string path = "/api/admin/staff/doctors";
+        using var app = new DoctorApiFactory();
+        await app.SeedAsync();
+
+        using var anonymous = app.Client();
+        using var unauthorized = await anonymous.GetAsync(path);
+        Assert.Equal(HttpStatusCode.Unauthorized, unauthorized.StatusCode);
+        using var nurse = await app.AsAsync(16);
+        using var nurseResponse = await nurse.GetAsync(path);
+        Assert.Equal(HttpStatusCode.Forbidden, nurseResponse.StatusCode);
+
+        await AssertDirectoryAsync(15, 101, [13, 17, 18, 19, 20, 21]);
+        await AssertDirectoryAsync(25, 202, [23]);
+        Assert.Equal(0, app.InvitationSender.Count);
+
+        async Task AssertDirectoryAsync(int directorId, int clinicId, int[] expectedUserIds)
+        {
+            using var client = await app.AsAsync(directorId, clinicId);
+            using var response = await client.GetAsync(path);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+            var rows = (await response.Content.ReadFromJsonAsync<JsonElement>()).EnumerateArray().ToArray();
+            Assert.Equal(expectedUserIds, rows.Select(row => row.GetProperty("userId").GetInt32()).Order());
+            foreach (var row in rows)
+            {
+                Assert.Equal(
+                    new[] { "email", "fullName", "isActive", "isEmailVerified", "role", "userId" },
+                    row.EnumerateObject().Select(field => field.Name).Order(StringComparer.Ordinal));
+                Assert.Equal("Doctor", row.GetProperty("role").GetString());
+            }
+        }
+    }
+
+    [Fact]
     public async Task Director_invites_only_inactive_doctor_without_exposing_code()
     {
         using var app = new DoctorApiFactory();
