@@ -23,6 +23,23 @@ Prefer an incremental modular monolith. Document a concrete dependency or
 failure boundary and protect clients with contract tests before changing it;
 do not introduce microservices or rewrite functioning workflows by default.
 
+## Enterprise product expansion — 18 modules
+
+The [product expansion register](docs/production/PRODUCT_EXPANSION.md) is the
+ordered implementation backlog. Each module includes existing evidence, its
+dependencies, first acceptance slice, risk and any unresolved clinic decision.
+Align to the Enterprise Quality gates above; no demo, Live or production promotion.
+
+1. A: Clinic & Staff (#2), Multi-Clinic (#15), shared localization/accessibility (#17).
+2. B: Scheduling (#9), Patient Portal (#1), Notifications (#16), Waiting List (#10).
+3. C: Dental Health Records (#3), Odontogram (#4), Timeline (#5), Planning (#6),
+   Clinical Documents (#7), Digital Consent (#8).
+4. D: Billing (#11), Payments/Refunds (#12), Inventory (#13).
+5. E: BI Dashboard (#14); F: Human-supervised AI (#18), conditional on governance.
+
+Start with ED-02A: tenant-bound staff directory contract regression. Track exact-SHA
+quality and readiness evidence without moving the production score on plans alone.
+
 ## Current implementation
 
 - ASP.NET Core 10 multi-tenant API with clinic and Platform identities,

@@ -811,3 +811,11 @@ release gates, and historical synthetic evidence. The isolated branch extends
 the exception log/response regression; no app behavior, deployment or database
 changed. See the draft PR for exact-commit test evidence. Next: API contract and
 PHI/role inventories and a synthetic middleware-level logging check.
+
+## 2026-12-13 — Product expansion first slice
+
+[Product expansion register](docs/production/PRODUCT_EXPANSION.md) inventories
+all 18 modules against PR #63 and defines dependencies, gates and clinical
+decision blockers. ED-02A adds a two-tenant staff-directory contract regression
+using a disposable in-memory fixture; no migration, runtime behavior change,
+production data, mail or deployment. Next: API/PHI inventory and MFA design.
