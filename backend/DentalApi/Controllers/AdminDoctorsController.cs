@@ -13,14 +13,21 @@ public class AdminDoctorsController(DoctorProfileService profiles) : ControllerB
     private int ClinicId => int.Parse(User.FindFirst("clinicId")!.Value);
 
     [HttpGet]
-    public async Task<IActionResult> List() => Ok(await profiles.ListAsync(ClinicId, true));
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType<DoctorResponse[]>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<DoctorResponse[]>> List() => Ok(await profiles.ListAsync(ClinicId, true));
 
     [HttpGet("eligible-users")]
-    public async Task<IActionResult> EligibleUsers() =>
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType<EligibleDoctorUserResponse[]>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<EligibleDoctorUserResponse[]>> EligibleUsers() =>
         Ok(await profiles.EligibleUsersAsync(ClinicId));
 
     [HttpGet("{id:int}")]
-    public async Task<IActionResult> Get(int id)
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType<DoctorResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<DoctorResponse>> Get(int id)
     {
         var profile = await profiles.ReadAsync(ClinicId, id, null, false);
         return profile is null ? NotFound() : Ok(profile);

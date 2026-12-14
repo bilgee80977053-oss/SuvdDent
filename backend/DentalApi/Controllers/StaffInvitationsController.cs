@@ -14,7 +14,11 @@ public sealed class DirectorStaffController(StaffInvitationService invitations) 
     private int ClinicId => int.Parse(User.FindFirst("clinicId")!.Value);
 
     [HttpGet("doctors")]
-    public async Task<IActionResult> Doctors(CancellationToken ct) =>
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType<DirectorStaffResponse[]>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<DirectorStaffResponse[]>> Doctors(CancellationToken ct) =>
         Ok(await invitations.ListAsync(ClinicId, ct));
 
     [HttpPost("invite-doctor")]

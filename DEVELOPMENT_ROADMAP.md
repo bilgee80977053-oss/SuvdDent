@@ -23,6 +23,15 @@ Prefer an incremental modular monolith. Document a concrete dependency or
 failure boundary and protect clients with contract tests before changing it;
 do not introduce microservices or rewrite functioning workflows by default.
 
+## Production engineering execution
+
+Phase A starts with the [foundation audit and evidence gates](docs/production/PHASE_A_FOUNDATION.md).
+Sequence: contracts and route inventory; role/data-flow audit; tenant regressions
+and safe fixes; exact-commit isolated PostgreSQL validation. Phase B hardens
+MFA/session/recovery and clinical audit. Phase C exposes approved staff workflows.
+After acceptance continue Phase D in the ordered backlog below. Keep all
+[expanded readiness gates](docs/production/EXPANDED_READINESS.md) and NO-GO.
+
 ## Enterprise product expansion — 18 modules
 
 The [product expansion register](docs/production/PRODUCT_EXPANSION.md) is the
