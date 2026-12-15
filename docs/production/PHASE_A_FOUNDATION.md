@@ -28,6 +28,26 @@ compatible. [RFC 9111](https://www.rfc-editor.org/rfc/rfc9111.html#section-5.2.2
 is the no-store reference; the header alone does not verify intermediary
 behavior, device storage or data minimization.
 
+### Authentication response privacy and client compatibility
+
+Clinic and Platform MVC authentication responses use `Cache-Control: no-store`,
+including automatic validation errors. This protects the login token and
+authenticated identity responses without changing their JSON or HTTP status.
+It does not apply to middleware-only responses or govern client storage.
+
+- Clinic Flutter consumes the existing login DTO and OTP receipt/error keys
+  (`userId`, `registrationToken`, `reason`, `retryAfterSeconds`). Preserve
+  those keys, existing status codes, and the OTP `Retry-After` header.
+- Preserve the legacy registration `{ error }` response and framework
+  `application/problem+json` validation separately. Do not normalize either
+  without a separate compatibility decision.
+- Regression scope: clinic login and authenticated identity, the Clinic and
+  Platform framework validation paths, and explicit Clinic registration
+  validation. Existing OTP tests remain the evidence for the receipt,
+  cooldown and delivery failure. These checks use synthetic SQLite fixtures;
+  provider caching, session storage, enumeration resistance, and MFA are
+  separate acceptance gates.
+
 ## Role/action boundary matrix (observed; not new authority)
 
 | Actor | Current safe interpretation / rule |

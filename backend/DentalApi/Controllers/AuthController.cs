@@ -70,6 +70,7 @@ public record AuthResponse(
 );
 
 [ApiController]
+[NoStoreAuthResponse]
 [Route("api/[controller]")]
 public class AuthController(
     AppDbContext db,
@@ -240,7 +241,6 @@ public class AuthController(
 
     private IActionResult OtpResponse(RegistrationOtpResult result)
     {
-        Response.Headers.CacheControl = "no-store";
         if (result.RetryAfter.HasValue)
             Response.Headers.RetryAfter = result.RetryAfter.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
         return StatusCode(result.Status, result.Body);

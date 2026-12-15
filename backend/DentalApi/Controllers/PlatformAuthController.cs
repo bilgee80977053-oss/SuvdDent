@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.RateLimiting;
 namespace DentalApi.Controllers;
 
 [ApiController]
+[NoStoreAuthResponse]
 [Route("api/platform/auth")]
 public class PlatformAuthController(PlatformAccountService accounts) : ControllerBase
 {
