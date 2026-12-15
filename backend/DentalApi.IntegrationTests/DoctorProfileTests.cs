@@ -55,6 +55,7 @@ public sealed class DoctorProfileTests
         using var director = await app.AsAsync(15);
         using var response = await director.GetAsync("/api/admin/Doctors/eligible-users?clinicId=202");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore);
         var body = await response.Content.ReadAsStringAsync();
         var eligible = JsonSerializer.Deserialize<EligibleDoctorUserResponse[]>(
             body, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
@@ -74,6 +75,19 @@ public sealed class DoctorProfileTests
         Assert.Empty((await other.Content.ReadFromJsonAsync<EligibleDoctorUserResponse[]>())!);
         Assert.Equal(beforeA, await app.SnapshotAsync(101));
         Assert.Equal(beforeB, await app.SnapshotAsync(202));
+    }
+
+    [Theory]
+    [InlineData("/api/admin/Doctors")]
+    [InlineData("/api/admin/Doctors/31")]
+    public async Task Director_doctor_management_reads_are_not_stored_by_caches(string path)
+    {
+        using var app = new DoctorApiFactory();
+        await app.SeedAsync();
+        using var director = await app.AsAsync(15);
+        using var response = await director.GetAsync(path);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore);
     }
 
     [Fact]

@@ -819,3 +819,11 @@ all 18 modules against PR #63 and defines dependencies, gates and clinical
 decision blockers. ED-02A adds a two-tenant staff-directory contract regression
 using a disposable in-memory fixture; no migration, runtime behavior change,
 production data, mail or deployment. Next: API/PHI inventory and MFA design.
+
+## 2026-12-14 — Phase A foundation slice
+
+Added the API/permissions and sensitive-data audit baseline and the 18-module
+readiness model. Staff management reads now use typed success contracts and
+no-store; synthetic regressions verify clinic separation, allowed fields and
+disabled-session revocation. PostgreSQL integration/recovery uses exact-commit
+disposable CI only. See the draft PR checks for current status.

@@ -38,6 +38,7 @@ public sealed class StaffInvitationTests
             using var client = await app.AsAsync(directorId, clinicId);
             using var response = await client.GetAsync(path);
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.True(response.Headers.CacheControl?.NoStore);
 
             var rows = (await response.Content.ReadFromJsonAsync<JsonElement>()).EnumerateArray().ToArray();
             Assert.Equal(expectedUserIds, rows.Select(row => row.GetProperty("userId").GetInt32()).Order());
@@ -49,6 +50,34 @@ public sealed class StaffInvitationTests
                 Assert.Equal("Doctor", row.GetProperty("role").GetString());
             }
         }
+    }
+
+    [Fact]
+    public async Task Disabling_a_director_revokes_the_existing_session_without_affecting_the_other_clinic()
+    {
+        const string path = "/api/admin/staff/doctors";
+        using var app = new DoctorApiFactory();
+        await app.SeedAsync();
+        using var directorA = await app.AsAsync(15);
+        using var directorB = await app.AsAsync(25, 202);
+        using var before = await directorA.GetAsync(path);
+        Assert.Equal(HttpStatusCode.OK, before.StatusCode);
+
+        using (var scope = app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            (await db.Users.SingleAsync(user => user.Id == 15 && user.ClinicId == 101)).IsActive = false;
+            await db.SaveChangesAsync();
+        }
+
+        using var revoked = await directorA.GetAsync(path);
+        Assert.Equal(HttpStatusCode.Unauthorized, revoked.StatusCode);
+        Assert.DoesNotContain("user13@example.invalid", await revoked.Content.ReadAsStringAsync());
+        using var unaffected = await directorB.GetAsync(path);
+        Assert.Equal(HttpStatusCode.OK, unaffected.StatusCode);
+        var doctors = (await unaffected.Content.ReadFromJsonAsync<DirectorStaffResponse[]>())!;
+        Assert.Equal(23, Assert.Single(doctors).UserId);
+        Assert.Equal(0, app.InvitationSender.Count);
     }
 
     [Fact]

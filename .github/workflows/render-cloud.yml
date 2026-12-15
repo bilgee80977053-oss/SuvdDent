@@ -1,7 +1,7 @@
 name: SuvdDent Render cloud validation
 on:
   push:
-    branches: [feature/suvd-dent-render-cloud, feature/suvddent-v3-navy-blush, feature/suvddent-preview-public-email-otp, feature/suvddent-preview-temporary-guest-code]
+    branches: [feature/suvd-dent-render-cloud, feature/suvddent-v3-navy-blush, feature/suvddent-preview-public-email-otp, feature/suvddent-preview-temporary-guest-code, feature/suvddent-phase-a-contract-integrity]
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,12 +18,12 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
         with:
-          dotnet-version: '10.0.402'
+          dotnet-version: '10.0.405'
       - run: dotnet test backend/NexoraDental.sln -c Release --filter 'Category!=PostgreSqlIntegration&Category!=PostgreSqlConcurrency'
       - run: node --test scripts/mobile-demo/gateway.test.mjs
   v3-flutter-acceptance:
     name: SuvdDent 3.0 Flutter and local client/API acceptance
-    if: github.ref == 'refs/heads/feature/suvddent-v3-navy-blush' || github.ref == 'refs/heads/feature/suvddent-preview-temporary-guest-code'
+    if: github.ref == 'refs/heads/feature/suvddent-v3-navy-blush' || github.ref == 'refs/heads/feature/suvddent-preview-temporary-guest-code' || github.ref == 'refs/heads/feature/suvddent-phase-a-contract-integrity'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
@@ -58,7 +58,7 @@ jobs:
           flutter test --no-pub --reporter expanded
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
         with:
-          dotnet-version: '10.0.402'
+          dotnet-version: '10.0.405'
       - name: Verify Flutter with the loopback booking and clinician APIs (synthetic only)
         shell: bash
         run: |
@@ -189,7 +189,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
         with:
-          dotnet-version: '10.0.402'
+          dotnet-version: '10.0.405'
       - name: Verify actual patient data persistence with synthetic mail
         env:
           SUVDDENT_CLOUD_CI_PG: '1'
