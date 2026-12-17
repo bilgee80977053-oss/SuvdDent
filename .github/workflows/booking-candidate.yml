@@ -1,5 +1,5 @@
 name: Booking candidate acceptance
-run-name: Booking base ${{ github.event.pull_request.base.sha }}
+run-name: Booking base 7814eeaccf9d8d76369c951db4cf1b1a38571fc4
 
 on:
   pull_request:
@@ -17,16 +17,29 @@ jobs:
       github.event.repository.private == false &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.head_ref == 'feature/suvddent-ci-addenda-review' &&
-      github.event.pull_request.base.sha == '7814eeaccf9d8d76369c951db4cf1b1a38571fc4'
+      github.event.pull_request.number == 81 &&
+      github.base_ref == 'test/phase-a-addenda-boundary-78'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
+      EXPECTED_SHA: 7814eeaccf9d8d76369c951db4cf1b1a38571fc4
       FLUTTER_SUPPRESS_ANALYTICS: 'true'
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: ${{ github.sha }}
+          fetch-depth: 2
           persist-credentials: false
+      # The event base SHA can be stale. Check both actual PR parents before running any candidate code.
+      - name: Require exact Addenda base and workflow head, then detach at reviewed base
+        shell: bash
+        env:
+          REVIEW_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git show -s --format=%P HEAD)" = "$EXPECTED_SHA $REVIEW_HEAD"
+          git checkout --detach "$EXPECTED_SHA"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
         with:
           dotnet-version: '10.0.405'
@@ -39,8 +52,6 @@ jobs:
             exit 1
           fi
           dotnet test backend/NexoraDental.sln --logger trx --results-directory "$RUNNER_TEMP/booking-results" -c Release --filter 'Category!=PostgreSqlIntegration&Category!=PostgreSqlConcurrency'
-        env:
-          EXPECTED_SHA: ${{ github.event.pull_request.base.sha }}
       - name: Require Addenda discovery passes for deniedUserId 11, 15 and 16
         id: addenda
         if: success() || failure()
@@ -132,7 +143,6 @@ jobs:
       - name: Verify exact candidate and install pinned Flutter
         shell: bash
         env:
-          EXPECTED_SHA: ${{ github.event.pull_request.base.sha }}
           FLUTTER_REVISION: abaf9c523780a608bd46686fd5e53740a07077f8
         run: |
           set -euo pipefail
