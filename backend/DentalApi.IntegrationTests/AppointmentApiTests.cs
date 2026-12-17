@@ -387,6 +387,26 @@ public sealed class AppointmentApiTests
         Assert.Equal(outboxBefore, (await Outbox(app)).Length);
     }
 
+    [Theory]
+    [InlineData("me", 11, 101, HttpStatusCode.OK)]
+    [InlineData("me?page=0", 11, 101, HttpStatusCode.BadRequest)]
+    [InlineData("detail", 11, 101, HttpStatusCode.OK)]
+    [InlineData("detail", 27, 101, HttpStatusCode.NotFound)]
+    [InlineData("detail", 12, 202, HttpStatusCode.NotFound)]
+    public async Task Appointment_reads_forbid_storage(
+        string route, int userId, int clinicId, HttpStatusCode expected)
+    {
+        using var app = await App();
+        using var owner = await app.AsAsync(11);
+        var booking = await Book(owner);
+        using var reader = await app.AsAsync(userId, clinicId);
+        var path = route == "detail" ? $"{booking.Id}?clinicId=101&userId=11" : route;
+
+        using var response = await reader.GetAsync($"{Url}/{path}");
+        Assert.Equal(expected, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+    }
+
     [Fact]
     public async Task Reschedule_slots_enforce_ownership_and_require_future_confirmed_appointment()
     {
