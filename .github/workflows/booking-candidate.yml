@@ -17,7 +17,7 @@ jobs:
       github.event.repository.private == false &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.head_ref == 'feature/suvddent-ci-addenda-review' &&
-      github.event.pull_request.base.sha == 'c963d15d10067bd06d3578df64d7433d238c2229'
+      github.event.pull_request.base.sha == '7814eeaccf9d8d76369c951db4cf1b1a38571fc4'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
@@ -41,7 +41,7 @@ jobs:
           dotnet test backend/NexoraDental.sln --logger trx --results-directory "$RUNNER_TEMP/booking-results" -c Release --filter 'Category!=PostgreSqlIntegration&Category!=PostgreSqlConcurrency'
         env:
           EXPECTED_SHA: ${{ github.event.pull_request.base.sha }}
-      - name: Require passing encounter-scoped Addenda discovery test
+      - name: Require Addenda discovery passes for deniedUserId 11, 15 and 16
         id: addenda
         if: success() || failure()
         shell: python
@@ -55,20 +55,20 @@ jobs:
           method = "Addenda_discovery_is_bounded_metadata_only_deterministic_and_encounter_scoped"
           rows = [row for path in results.glob("*.trx")
                   for row in ET.parse(path).iterfind(".//{*}UnitTestResult")]
-          cases = [row for row in rows if row.get("testName", "").split(".")[-1] == method]
+          prefix = f"DentalApi.IntegrationTests.EncounterTreatmentTests.{method}"
+          cases = [row for row in rows if row.get("testName", "").startswith(prefix)]
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
               for status in ("Passed", "Failed", "NotExecuted"):
                   print(f"{status}={sum(row.get('outcome') == status for row in rows)}", file=out)
-          if len(cases) != 1:
-              print(f"::error::Expected one Addenda result, found {len(cases)}")
-              raise SystemExit(1)
-          if cases[0].get("outcome") != "Passed":
-              trace = cases[0].findtext(".//{*}StackTrace", "")
-              lines = re.findall(r"EncounterTreatmentTests[.]cs:line ([0-9]+)", trace)
-              message = cases[0].findtext(".//{*}Message", "")
-              assertion = re.findall(r"Assert[.]([a-zA-Z]+)", message)
-              print(f"::error::Addenda did not pass. Assertions {assertion[:2]}, lines {lines[:5]}")
-              raise SystemExit(1)
+          expected = [f"{prefix}(deniedUserId: {uid})" for uid in (11, 15, 16)]
+          if sorted(row.get("testName") for row in cases) != expected:
+              raise SystemExit("Expected exactly one Addenda result each for 11, 15 and 16")
+          for case in cases:
+              if case.get("outcome") != "Passed":
+                  trace = case.findtext(".//{*}StackTrace", "")
+                  lines = re.findall(r"EncounterTreatmentTests[.]cs:line ([0-9]+)", trace)
+                  print(f"::error::{case.get('testName')} did not pass. Lines {lines[:5]}")
+                  raise SystemExit(1)
       - name: Require email consent withdrawal pass (backend TRX ${{ steps.addenda.outputs.Passed }} passed, ${{ steps.addenda.outputs.Failed }} failed, ${{ steps.addenda.outputs.NotExecuted }} not executed)
         if: success() || failure()
         shell: python
