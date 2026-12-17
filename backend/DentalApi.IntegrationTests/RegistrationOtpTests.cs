@@ -118,6 +118,33 @@ public sealed class RegistrationOtpTests
         Assert.Equal(reason, json.RootElement.GetProperty("reason").GetString());
     }
 
+    [Fact]
+    public async Task Registration_explains_password_bounds_before_sending_a_code()
+    {
+        var email = new EmailSink();
+        var sms = new SmsSink();
+        using var app = Fixture(email, sms, new ManualClock());
+        using var client = app.CreateTestClient();
+        await app.SeedAsync();
+
+        async Task AssertRejected(string password, string message)
+        {
+            using var response = await Register(client, "email", password);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            Assert.Equal(message, json.RootElement.GetProperty("error").GetString());
+        }
+
+        await AssertRejected("Test123", "Нууц үг 8-аас доошгүй тэмдэгт байна.");
+        await AssertRejected(new string('Ө', 36) + "1", "Нууц үг 72 байтаас хэтрэхгүй байх ёстой.");
+        Assert.Equal(0, email.Sends);
+        Assert.Equal(0, sms.Sends);
+
+        using var accepted = await Register(client, "email", "Test1234");
+        Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+        Assert.Equal(1, email.Sends);
+    }
+
     [Theory]
     [InlineData("email")]
     [InlineData("sms")]

@@ -116,7 +116,7 @@ public class AuthController(
             r.Password.Length < 8)
             return BadRequest(new
             {
-                error = "Нууц үг 8-аас дээш тэмдэгттэй байна"
+                error = "Нууц үг 8-аас доошгүй тэмдэгт байна."
             });
 
         if (!await db.Clinics.AnyAsync(c => c.Id == r.ClinicId))
@@ -124,7 +124,7 @@ public class AuthController(
 
         var method = r.VerificationMethod?.Trim().ToLowerInvariant();
         if (method is not null && System.Text.Encoding.UTF8.GetByteCount(r.Password) > 72)
-            return BadRequest(new { error = "Нууц үг хэт урт байна." });
+            return BadRequest(new { error = "Нууц үг 72 байтаас хэтрэхгүй байх ёстой." });
 
         if (method is not null)
         {
