@@ -1017,6 +1017,36 @@ public sealed class AppointmentApiTests
         Assert.Equal(NotificationState.Pending, Assert.Single(await Outbox(app),
             x => x.Event == NotificationEvent.Confirmed && x.Channel == NotificationChannel.Email).State);
     }
+
+    [Fact]
+    public async Task Email_consent_withdrawn_during_backoff_suppresses_confirmation_retry()
+    {
+        using var app = await App(); using var client = await app.AsAsync(11);
+        app.Mail.Fail = true;
+        await Book(client);
+        await Drain(app);
+        var pending = Assert.Single(await Outbox(app),
+            x => x.Event == NotificationEvent.Confirmed && x.Channel == NotificationChannel.Email);
+        Assert.Equal(NotificationState.Pending, pending.State);
+        Assert.Equal(1, pending.Attempts);
+        Assert.True(pending.NextAttemptUtcTicks > app.Time.Now.UtcTicks);
+        Assert.Single(app.Mail.AttemptKeys);
+
+        using var response = await client.PutAsJsonAsync("/api/notification-preferences/me",
+            new { emailEnabled = false, smsEnabled = true });
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        app.Mail.Fail = false;
+        app.Time.Now = new DateTimeOffset(pending.NextAttemptUtcTicks, TimeSpan.Zero);
+        await Drain(app);
+
+        var suppressed = Assert.Single(await Outbox(app), x => x.Id == pending.Id);
+        Assert.Equal(NotificationState.Suppressed, suppressed.State);
+        Assert.Equal(1, suppressed.Attempts);
+        Assert.Null(suppressed.SentUtcTicks);
+        Assert.Single(app.Mail.AttemptKeys);
+        Assert.Empty(app.Mail.Sent);
+    }
+
     [Fact]
     public async Task Exhausted_delivery_stops_retrying()
     {
