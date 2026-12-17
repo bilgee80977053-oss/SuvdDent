@@ -1,5 +1,5 @@
 name: Booking candidate acceptance
-run-name: Booking base 4cb9c9851bf024290e83b3d10d6ffec86f41662c
+run-name: Booking base dbbe10e217fbb0f74faa1318ff09646970473956
 
 on:
   pull_request:
@@ -17,12 +17,12 @@ jobs:
       github.event.repository.private == false &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.head_ref == 'feature/suvddent-ci-clinic-date-review' &&
-      github.event.pull_request.base.sha == '4cb9c9851bf024290e83b3d10d6ffec86f41662c' &&
+      github.event.pull_request.number == 90 &&
       github.base_ref == 'codex/slot-clinic-date-wip'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
-      EXPECTED_SHA: 4cb9c9851bf024290e83b3d10d6ffec86f41662c
+      EXPECTED_SHA: dbbe10e217fbb0f74faa1318ff09646970473956
       FLUTTER_SUPPRESS_ANALYTICS: 'true'
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
