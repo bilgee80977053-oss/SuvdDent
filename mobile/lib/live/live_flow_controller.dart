@@ -1,40 +1,12 @@
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
-import 'package:timezone/data/latest.dart' as data;
 import 'package:timezone/timezone.dart' as tz;
 
 import 'dental_api.dart';
 import 'models.dart';
 
-String calendarDate(DateTime d) =>
-    '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
-
-abstract final class ClinicClock {
-  static bool _ready = false;
-  static tz.Location location(String zone) {
-    if (!_ready) {
-      data.initializeTimeZones();
-      _ready = true;
-    }
-    // Backend deployments should use verified IANA IDs. Never guess offsets.
-    try {
-      return tz.getLocation(zone);
-    } catch (_) {
-      throw const ApiFailure(
-        'Эмнэлгийн цагийн бүсийг харуулах боломжгүй. Администраторт хандана уу.',
-      );
-    }
-  }
-
-  static String label(DateTime utc, String zone) {
-    final local = tz.TZDateTime.from(utc, location(zone));
-    final offset = local.timeZoneOffset;
-    final sign = offset.isNegative ? '-' : '+';
-    final minutes = offset.inMinutes.abs();
-    return '${calendarDate(local)} ${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')} ($zone UTC$sign${(minutes ~/ 60).toString().padLeft(2, '0')}:${(minutes % 60).toString().padLeft(2, '0')})';
-  }
-}
+export 'dental_api.dart' show ClinicClock, calendarDate;
 
 String newRequestId() {
   final random = Random.secure();

@@ -78,6 +78,7 @@ http.Response response(Object value, [int status = 200]) => http.Response(
   headers: {'content-type': 'application/json; charset=utf-8'},
 );
 http.Response standard(http.Request request) {
+  final day = request.url.queryParameters['date'];
   return switch (request.url.path) {
     '/api/Auth/login' => response(authJson),
     '/api/Auth/me' => response({
@@ -95,7 +96,9 @@ http.Response standard(http.Request request) {
     '/api/appointments/slots' => response({
       'date': request.url.queryParameters['date'],
       'timeZoneId': 'Asia/Ulaanbaatar',
-      'slots': [slotJson],
+      'slots': [
+        {'startUtc': '${day}T01:00:00Z', 'endUtc': '${day}T01:30:00Z'},
+      ],
     }),
     '/api/appointments/me' => response({
       'page': int.parse(request.url.queryParameters['page']!),
@@ -200,6 +203,43 @@ void main() {
     await f.loadSlots();
     expect(f.error, isNull);
     expect(f.availability!.slots, hasLength(1));
+  });
+
+  test('Both slot endpoints check each start in the clinic time zone', () async {
+    const date = '2030-01-02';
+    var starts = ['2030-01-01T16:00:00Z', '2030-01-02T15:45:00Z'];
+    final api = makeApi((r) {
+      if (!r.url.path.endsWith('slots')) return standard(r);
+      return response({
+        'date': date,
+        'timeZoneId': 'Asia/Ulaanbaatar',
+        'slots': [
+          for (final start in starts)
+            {
+              'startUtc': start,
+              'endUtc': DateTime.parse(start)
+                  .add(const Duration(minutes: 30))
+                  .toIso8601String(),
+            },
+        ],
+      });
+    });
+    addTearDown(api.close);
+    await api.login('synthetic@example.invalid', 'synthetic-password');
+    final reads = [
+      () => api.slots(5, 3, date),
+      () => api.rescheduleSlots(41, date),
+    ];
+    for (final read in reads) {
+      final page = await read();
+      expect(page.slots.map((s) => s.startUtc), starts.map(DateTime.parse));
+    }
+    for (final wrong in ['2030-01-01T15:45:00Z', '2030-01-02T16:00:00Z']) {
+      starts = [slotJson['startUtc']!, wrong];
+      for (final read in reads) {
+        await expectLater(read(), throwsA(isA<ApiFailure>()));
+      }
+    }
   });
 
   test('Rescheduling slot discovery is authenticated and advisory', () async {
