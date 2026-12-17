@@ -1,0 +1,55 @@
+name: PR 78 PostgreSQL 18 recovery at ce3991f
+'on':
+  pull_request:
+    types: [opened]
+    branches: [test/booking-reschedule-preservation-76]
+    paths: [.github/workflows/pg18-78.yml]
+permissions:
+  contents: read
+jobs:
+  rehearsal:
+    if: >-
+      github.repository == 'bilgee80977053-oss/SuvdDent' &&
+      github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'ci/pg18-78-ce3991f' &&
+      github.event.pull_request.base.sha == 'ce3991f0e97bffac8058cac5c03f206d86f5b90e' &&
+      github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify single workflow change and switch to approved parent
+        env:
+          BASE: ce3991f0e97bffac8058cac5c03f206d86f5b90e
+          CANDIDATE: ${{ github.event.pull_request.head.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          test "$(git show -s --format=%P HEAD)" = "$BASE"
+          test "$(git diff --name-only "$BASE" HEAD)" = .github/workflows/pg18-78.yml
+          git checkout --detach "$BASE"
+          test "$(git rev-parse HEAD)" = "$BASE"
+          test -z "$(git status --porcelain)"
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.405'
+      - name: Install PostgreSQL 18 tooling without creating a cluster
+        shell: bash
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y postgresql-common
+          printf '\ncreate_main_cluster = false\n' | sudo tee -a /etc/postgresql-common/createcluster.conf >/dev/null
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y postgresql-18 postgresql-client-18
+      - name: Rehearse upgrade, tenant boundaries, booking conflict, rollback and restore
+        shell: bash
+        run: bash backend/scripts/tests/Run-PostgreSqlRecoveryRehearsal.sh
+      - name: Verify temporary cluster and archives removed
+        if: always()
+        run: |
+          if compgen -G '/tmp/suvddent-pg18.*' >/dev/null; then exit 1; fi
+          echo 'No rehearsal directory remains'
