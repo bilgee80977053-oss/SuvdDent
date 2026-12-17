@@ -1,5 +1,12 @@
 # Development checkpoint
 
+## P0 patient estimate GET (WIP)
+
+Draft #72 at `993ae98d4fc085ebab02343e28af545338521865` is the base. Separate workflow review run [50011037495](https://github.com/bilgee80977053-oss/SuvdDent/actions/runs/50011037495) passed for that base, not this WIP.
+Synthetic GET assertions cover the exact Flutter estimate fields, catalog defaults and uncached 404 parity for missing, other-patient and other-clinic reads. No runtime change.
+Offline restore/build blocked by missing Npgsql EF provider and Microsoft.Bcl.Cryptography 10.0.16. Tests SKIP. PostgreSQL remains unverified.
+Review #63 → #64 → #65 → #66 → #67 → #70 → #72. Keep workflow PRs separate. Next critical gate after offline validation is separately approved disposable PostgreSQL integration and concurrency verification.
+
 **Captured:** 2026-11-27
 **Branch:** `feature/suvd-dent-backend-completion`
 **Starting HEAD:** `13d314045202040cc3abe404baa250da82dc5387`

@@ -1,5 +1,12 @@
 # Autonomous development handover
 
+## P0 patient estimate GET (WIP)
+
+Draft #72 at `993ae98d4fc085ebab02343e28af545338521865` is the base. Separate workflow review run [50011037495](https://github.com/bilgee80977053-oss/SuvdDent/actions/runs/50011037495) passed for that base, not this WIP.
+Restore from an approved complete cache, then run the Release build and offline suite including Patient_estimate_is_private_uncached_and_never_a_payable_invoice before accepting this WIP.
+Offline restore/build blocked by missing Npgsql EF provider and Microsoft.Bcl.Cryptography 10.0.16. Tests SKIP. PostgreSQL remains unverified.
+Review #63 → #64 → #65 → #66 → #67 → #70 → #72. Keep workflow PRs separate. Next critical gate after offline validation is separately approved disposable PostgreSQL integration and concurrency verification.
+
 ## Branch and scope
 
 Target branch: `feature/suvd-dent-backend-completion`, tracking

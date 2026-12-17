@@ -386,6 +386,18 @@ public sealed class AppointmentApiTests
         Assert.Equal(HttpStatusCode.OK, estimate.StatusCode);
         Assert.True(estimate.Headers.CacheControl?.NoStore);
         var payload = await estimate.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(new[]
+        {
+            "appointmentId", "currency", "isFinalAmount", "maxPriceMnt", "minPriceMnt",
+            "paymentState", "priceExplanation", "priceSource", "receiptState", "serviceId",
+            "serviceName", "totalDueMnt"
+        }, payload.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(51, payload.GetProperty("serviceId").GetInt32());
+        Assert.Equal("Synthetic treatment", payload.GetProperty("serviceName").GetString());
+        Assert.Equal("MNT", payload.GetProperty("currency").GetString());
+        Assert.Equal("ClinicServiceCatalog", payload.GetProperty("priceSource").GetString());
+        Assert.False(string.IsNullOrWhiteSpace(payload.GetProperty("priceExplanation").GetString()));
+        Assert.Equal(100, payload.GetProperty("maxPriceMnt").GetInt64());
         Assert.Equal(appointment.Id, payload.GetProperty("appointmentId").GetInt32());
         Assert.Equal(100, payload.GetProperty("minPriceMnt").GetInt64());
         Assert.False(payload.GetProperty("isFinalAmount").GetBoolean());
@@ -393,11 +405,25 @@ public sealed class AppointmentApiTests
         Assert.Equal("NotTracked", payload.GetProperty("paymentState").GetString());
         Assert.Equal("NotIssued", payload.GetProperty("receiptState").GetString());
 
+        static async Task<(string? Type, string? Title)> SafeNotFound(HttpResponseMessage response)
+        {
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+            Assert.True(response.Headers.CacheControl?.NoStore);
+            var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.All(problem.EnumerateObject(), field =>
+                Assert.Contains(field.Name, new[] { "type", "title", "status", "traceId" }));
+            Assert.Equal(404, problem.GetProperty("status").GetInt32());
+            return (problem.GetProperty("type").GetString(), problem.GetProperty("title").GetString());
+        }
+
+        using var missing = await owner.GetAsync("/api/appointments/2147483647/payment-estimate");
+        var expectedError = await SafeNotFound(missing);
         foreach (var unrelated in new[] { otherPatient, foreignPatient })
         {
             using var denied = await unrelated.GetAsync(path);
-            Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
-            Assert.True(denied.Headers.CacheControl?.NoStore);
+            Assert.Equal(expectedError, await SafeNotFound(denied));
+            using var scoped = await unrelated.GetAsync(path + "?clinicId=101&userId=11");
+            Assert.Equal(expectedError, await SafeNotFound(scoped));
         }
     }
 
