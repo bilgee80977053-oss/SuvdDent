@@ -117,6 +117,45 @@ public sealed class AppointmentApiTests
             Assert.True(response.StatusCode == status, $"Expected {status}; actual {response.StatusCode}: {await response.Content.ReadAsStringAsync()}");
         }
     }
+    [Theory]
+    [InlineData("")]
+    [InlineData("invalid")]
+    public async Task Invalid_booking_and_move_share_message_and_preserve_original(string start)
+    {
+        using var app = await App();
+        using var client = await app.AsAsync(11);
+        var original = await Book(client);
+        using var create = await client.PostAsJsonAsync(Url, Request(start));
+        using var move = await client.PostAsJsonAsync(MoveUrl(original.Id),
+            new RescheduleAppointmentRequest(start, Guid.NewGuid()));
+        foreach (var response in new[] { create, move })
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("Захиалгын мэдээлэл буруу байна.", body.GetProperty("message").GetString());
+            if (start.Length == 0)
+            {
+                Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+                Assert.Equal(400, body.GetProperty("status").GetInt32());
+                Assert.NotEmpty(body.GetProperty("errors").EnumerateObject());
+            }
+        }
+        Assert.Equal(1, await Count(app));
+        var current = await client.GetFromJsonAsync<AppointmentResponse>($"{Url}/{original.Id}");
+        Assert.Equal(original, current);
+    }
+
+    [Fact]
+    public async Task Invalid_cancel_id_returns_localized_message()
+    {
+        using var app = await App();
+        using var client = await app.AsAsync(11);
+        using var response = await client.PostAsync($"{Url}/0/cancel", null);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Захиалгын дугаар буруу байна.", body.GetProperty("message").GetString());
+    }
+
     private static async Task<AppointmentResponse> Book(HttpClient client, CreateAppointmentRequest? request = null)
     {
         using var result = await client.PostAsJsonAsync(Url, request ?? Request());

@@ -2,6 +2,7 @@ using DentalApi.Contracts;
 using DentalApi.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Filters;
 
 namespace DentalApi.Controllers;
 
@@ -23,7 +24,7 @@ public sealed class AppointmentsController(AppointmentService appointments) : Co
     public async Task<IActionResult> Slots([FromQuery] int doctorProfileId, [FromQuery] int serviceId, [FromQuery] string? date) =>
         Respond(await appointments.Slots(ClinicId, UserId, doctorProfileId, serviceId, date));
 
-    [HttpPost]
+    [HttpPost, BookingValidationMessage]
     public async Task<IActionResult> Create(CreateAppointmentRequest request)
     {
         var result = await appointments.Create(ClinicId, UserId, request);
@@ -35,7 +36,7 @@ public sealed class AppointmentsController(AppointmentService appointments) : Co
     public async Task<IActionResult> RescheduleSlots(int id, [FromQuery] string? date) =>
         Respond(await appointments.RescheduleSlots(ClinicId, UserId, id, date));
 
-    [HttpPost("{id:int}/reschedule")]
+    [HttpPost("{id:int}/reschedule"), BookingValidationMessage]
     public async Task<IActionResult> Reschedule(int id, RescheduleAppointmentRequest request) =>
         Respond(await appointments.Reschedule(ClinicId, UserId, id, request));
 
@@ -51,4 +52,14 @@ public sealed class AppointmentsController(AppointmentService appointments) : Co
     [HttpGet("{id:int}")]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<IActionResult> Get(int id) => Respond(await appointments.Read(ClinicId, UserId, id));
+}
+
+internal sealed class BookingValidationMessageAttribute : ResultFilterAttribute
+{
+    public override void OnResultExecuting(ResultExecutingContext context)
+    {
+        // Keep MVC's field errors and expose the same safe message as service validation.
+        if (context.Result is ObjectResult { StatusCode: 400, Value: ValidationProblemDetails problem })
+            problem.Extensions.TryAdd("message", AppointmentService.InvalidRequestMessage);
+    }
 }
