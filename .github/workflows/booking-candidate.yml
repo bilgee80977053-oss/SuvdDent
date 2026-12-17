@@ -158,3 +158,178 @@ jobs:
               lines = re.findall(r"atomic_reschedule_loopback_test[.]dart:([0-9]+)", message)
               print(f"::error::Booking harness did not pass. Dart lines {lines[:5]}")
               raise SystemExit(1)
+
+      - name: Compile functional Flutter Web release for loopback QA (no serve or upload)
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.base.sha }}
+        working-directory: mobile
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          git diff --exit-code --quiet HEAD -- lib web pubspec.yaml pubspec.lock
+          flutter build web --release --no-pub --no-web-resources-cdn --no-wasm-dry-run \
+            --pwa-strategy=none --target lib/pwa_functional_main.dart \
+            --dart-define=SUVDDENT_PWA_ALLOW_LOOPBACK=true
+          test -s build/web/index.html
+          test -s build/web/main.dart.js
+          test -s build/web/manifest.json
+
+      - name: Check SuvdDent welcome on loopback Chrome at 390x844 and 1280x960
+        timeout-minutes: 3
+        shell: python
+        run: |
+          import http.server, json, shutil, subprocess, sys, tempfile, threading, time, urllib.request
+          from pathlib import Path
+          sys.path.insert(0, "backend/scripts")
+          from academic_browser_probe import DevTools, WALK, stop_browser
+
+          class Static(http.server.SimpleHTTPRequestHandler):
+              def __init__(self, *args):
+                  super().__init__(*args, directory="mobile/build/web")
+              def log_message(self, *args):
+                  pass
+              def end_headers(self):
+                  self.send_header("Content-Security-Policy",
+                      "default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; "
+                      "style-src 'self' 'unsafe-inline'; connect-src 'self' data: blob:; object-src 'none'")
+                  super().end_headers()
+
+          class Probe(DevTools):
+              def receive(self):
+                  row = super().receive()
+                  event, data = row.get("method"), row.get("params", {})
+                  if (event == "Runtime.exceptionThrown" or
+                      event == "Runtime.consoleAPICalled" and data["type"] in ("error", "assert") or
+                      event == "Log.entryAdded" and data["entry"]["level"] == "error"):
+                      print(f"::error::Critical Chrome error: {event} at {width}")
+                      raise RuntimeError(f"Critical Chrome error: {event}")
+                  return row
+
+          chrome = shutil.which("google-chrome")
+          if not chrome:
+              raise RuntimeError("Hosted Chrome unavailable")
+          client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+          with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Static) as server:
+              threading.Thread(target=server.serve_forever, daemon=True).start()
+              port = server.server_port
+              root = f"http://127.0.0.1:{port}/"
+              failures = []
+              for width, height in [(390, 844), (1280, 960)]:
+                  with tempfile.TemporaryDirectory() as profile:
+                      browser = subprocess.Popen([
+                          chrome, "--headless=new", "--no-first-run", "--no-default-browser-check",
+                          "--disable-background-networking", "--disable-component-update", "--disable-sync",
+                          "--disable-quic", "--proxy-server=http://127.0.0.1:1",
+                          "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
+                          "--remote-debugging-address=127.0.0.1", "--remote-debugging-port=0",
+                          f"--user-data-dir={profile}", "about:blank"
+                      ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                      try:
+                          marker = Path(profile) / "DevToolsActivePort"
+                          deadline = time.monotonic() + 15
+                          while not marker.exists():
+                              if browser.poll() is not None or time.monotonic() > deadline:
+                                  raise RuntimeError("Sandboxed Chrome unavailable")
+                              time.sleep(.1)
+                          debug = int(marker.read_text().splitlines()[0])
+                          with client.open(f"http://127.0.0.1:{debug}/json/list", timeout=5) as response:
+                              endpoint = next(p["webSocketDebuggerUrl"] for p in json.load(response)
+                                              if p["type"] == "page" and p["url"] == "about:blank")
+                          tab = Probe(endpoint, port, port)
+                          for domain in ("Page", "Network", "Runtime", "Log"):
+                              tab.command(domain + ".enable")
+                          tab.command("Fetch.enable", patterns=[{"urlPattern": "http*://*"}])
+                          tab.command("Emulation.setDeviceMetricsOverride", width=width, height=height,
+                                      mobile=False, deviceScaleFactor=1)
+                          tab.command("Page.navigate", url=root)
+                          def inspect():
+                              return tab.evaluate("(() => {" + WALK + """
+                                const activation = find('flt-semantics-placeholder')[0];
+                                const nodes = find('flt-semantics, [role], button, [aria-label], flt-semantics-label');
+                                const name = n => (label(n) + ' ' + n.textContent).replace(/\\s+/g,' ');
+                                const center = n => {
+                                  if (!n) return null;
+                                  const r = n.getBoundingClientRect();
+                                  const x = r.left+r.width/2, y = r.top+r.height/2;
+                                  return r.width>0 && r.height>0 && x>0 && y>0 && x<innerWidth && y<innerHeight ? {x,y} : null;
+                                };
+                                const heading = nodes.find(n => name(n).includes('Шүдний эмчид цаг захиалах') && center(n));
+                                const button = nodes.find(n => n.matches('button,[role=button]') &&
+                                  name(n).includes('Үргэлжлүүлэх') && !n.disabled && n.getAttribute('aria-disabled') !== 'true');
+                                return {title:document.title==='SuvdDent', root:location.pathname==='/' && !location.search &&
+                                  (!location.hash || location.hash==='#/'), w:innerWidth,h:innerHeight,
+                                  placeholder:!!activation, canvas:find('canvas').length, semantics:find('flt-semantics').length,
+                                  heading:!!heading, button:!!button, point:center(button),
+                                  login:nodes.some(n => name(n).includes('Нэвтрэх') && center(n)),
+                                  oldHeading:find('flt-semantics').some(n => label(n).includes('Шүдний эмчид')),
+                                  oldButton:find('flt-semantics[role=button]').some(n => label(n).includes('Үргэлжлүүлэх'))};
+                              })()""")
+
+                          tab.command("Accessibility.enable")
+                          deadline = time.monotonic() + 40
+                          activation = 0
+                          while time.monotonic() < deadline:
+                              ready = inspect()
+                              if ready and ready["placeholder"] and not activation:
+                                  tab.evaluate("(() => {" + WALK + """
+                                    const p = find('flt-semantics-placeholder')[0];
+                                    if (p) {p.focus(); p.click();}
+                                  })()""")
+                                  activation = 1
+                              elif ready and ready["placeholder"] and activation == 1:
+                                  for event in ("keyDown", "keyUp"):
+                                      tab.command("Input.dispatchKeyEvent", type=event, key="Enter", code="Enter", windowsVirtualKeyCode=13)
+                                  activation = 2
+                              if ready and ready["heading"] and ready["point"]:
+                                  break
+                              time.sleep(.15)
+                          time.sleep(1)
+                          ready = inspect()
+                          png = tab.command("Page.captureScreenshot", format="png")["data"]
+                          pixels = tab.command("Runtime.evaluate", awaitPromise=True, returnByValue=True,
+                              expression="""(async () => {
+                                const image = new Image();
+                                image.src = 'data:image/png;base64,""" + png + """';
+                                await image.decode();
+                                const c = document.createElement('canvas');
+                                c.width = c.height = 100;
+                                const ctx = c.getContext('2d');
+                                ctx.drawImage(image,0,0,100,100);
+                                const p = new Uint32Array(ctx.getImageData(0,0,100,100).data.buffer);
+                                return new Set(p).size;
+                              })()""")["result"].get("value", 0)
+                          static = [tab.api_responses.get(path, 0) for path in ("/","/flutter_bootstrap.js","/main.dart.js")]
+                          ax = tab.command("Accessibility.getFullAXTree")["nodes"]
+                          names = [" ".join(n.get("name", {}).get("value", "").split()) for n in ax if not n["ignored"]]
+                          signals = dict(ready, activation=activation, colors=pixels, static=static, outside=len(tab.outside),
+                                         axHeading=any("Шүдний эмчид цаг захиалах" in n for n in names),
+                                         axButton=any("Үргэлжлүүлэх" in n for n in names))
+                          print(f"::notice::Welcome {signals}", flush=True)
+                          if not (ready["heading"] and ready["point"] and ready["title"] and ready["root"]
+                                  and (ready["w"],ready["h"]) == (width,height)
+                                  and tab.evaluate("location.origin + '/'") == root and pixels >= 50
+                                  and static == [200,200,200] and not tab.outside
+                                  and not any(k.startswith("/api/") for k in tab.api_responses)):
+                              print(f"::error::Welcome check failed {signals}")
+                              failures.append(width)
+                          else:
+                              for event in ("mousePressed","mouseReleased"):
+                                  tab.command("Input.dispatchMouseEvent", type=event, button="left", clickCount=1, **ready["point"])
+                              deadline = time.monotonic()+10
+                              while time.monotonic() < deadline:
+                                  after = inspect()
+                                  if after["login"] and not after["heading"]:
+                                      break
+                                  time.sleep(.15)
+                              else:
+                                  print(f"::error::Continue did not open login at {width}")
+                                  failures.append(width)
+                              if tab.outside or any(k.startswith("/api/") for k in tab.api_responses):
+                                  raise RuntimeError("Unexpected network request")
+                          tab.close()
+                      finally:
+                          stop_browser(browser)
+              server.shutdown()
+              if failures:
+                  raise RuntimeError(f"Failed welcome viewports: {failures}")
