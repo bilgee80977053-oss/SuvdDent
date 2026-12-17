@@ -373,24 +373,30 @@ class DentalApi {
     (v) => (v as List).map((j) => BookingDoctor.fromJson(object(j))).toList(),
     query: {'serviceId': '$serviceId'},
   );
+  SlotPage _slotPage(dynamic value, String date) {
+    final result = SlotPage.fromJson(object(value));
+    if (result.date != date) {
+      throw const ApiFailure('Боломжит цагийн огноо буруу байна.');
+    }
+    return result;
+  }
+
   Future<SlotPage> slots(int doctorId, int serviceId, String date) => _request(
     'GET',
     '/api/appointments/slots',
-    (v) => SlotPage.fromJson(object(v)),
+    (v) => _slotPage(v, date),
     query: {
       'doctorProfileId': '$doctorId',
       'serviceId': '$serviceId',
       'date': date,
     },
   );
-  Future<SlotPage> rescheduleSlots(int appointmentId, String date) =>
-      _request('GET', '/api/appointments/$appointmentId/reschedule-slots', (v) {
-        final result = SlotPage.fromJson(object(v));
-        if (result.date != date) {
-          throw const ApiFailure('Боломжит цагийн огноо буруу байна.');
-        }
-        return result;
-      }, query: {'date': date});
+  Future<SlotPage> rescheduleSlots(int appointmentId, String date) => _request(
+    'GET',
+    '/api/appointments/$appointmentId/reschedule-slots',
+    (v) => _slotPage(v, date),
+    query: {'date': date},
+  );
   Future<Appointment> rescheduleAppointment(
     Appointment source,
     DateTime startUtc,
