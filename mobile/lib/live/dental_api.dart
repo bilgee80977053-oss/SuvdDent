@@ -3,9 +3,40 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:http/http.dart' as http;
+import 'package:timezone/data/latest.dart' as data;
+import 'package:timezone/timezone.dart' as tz;
 
 import 'models.dart';
 import 'patient_invoice_review.dart';
+
+String calendarDate(DateTime d) =>
+    '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+abstract final class ClinicClock {
+  static bool _ready = false;
+  static tz.Location location(String zone) {
+    if (!_ready) {
+      data.initializeTimeZones();
+      _ready = true;
+    }
+    // Backend deployments should use verified IANA IDs. Never guess offsets.
+    try {
+      return tz.getLocation(zone);
+    } catch (_) {
+      throw const ApiFailure(
+        'Эмнэлгийн цагийн бүсийг харуулах боломжгүй. Администраторт хандана уу.',
+      );
+    }
+  }
+
+  static String label(DateTime utc, String zone) {
+    final local = tz.TZDateTime.from(utc, location(zone));
+    final offset = local.timeZoneOffset;
+    final sign = offset.isNegative ? '-' : '+';
+    final minutes = offset.inMinutes.abs();
+    return '${calendarDate(local)} ${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')} ($zone UTC$sign${(minutes ~/ 60).toString().padLeft(2, '0')}:${(minutes % 60).toString().padLeft(2, '0')})';
+  }
+}
 
 class ApiFailure implements Exception {
   final int? status;
@@ -377,6 +408,13 @@ class DentalApi {
     final result = SlotPage.fromJson(object(value));
     if (result.date != date) {
       throw const ApiFailure('Боломжит цагийн огноо буруу байна.');
+    }
+    final zone = ClinicClock.location(result.timeZoneId);
+    for (final slot in result.slots) {
+      final local = tz.TZDateTime.from(slot.startUtc, zone);
+      if (calendarDate(local) != date) {
+        throw const ApiFailure('Боломжит цагийн огноо буруу байна.');
+      }
     }
     return result;
   }

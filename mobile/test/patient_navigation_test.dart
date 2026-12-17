@@ -171,11 +171,6 @@ void main() {
               'role': 'Patient',
               'clinicId': '1',
             }),
-            '/api/appointments/slots' => fixture.response({
-              'date': request.url.queryParameters['date'],
-              'timeZoneId': 'Asia/Ulaanbaatar',
-              'slots': [fixture.slotJson],
-            }),
             '/api/appointments' => (() {
               requests.add(request.body);
               return fixture.response(
