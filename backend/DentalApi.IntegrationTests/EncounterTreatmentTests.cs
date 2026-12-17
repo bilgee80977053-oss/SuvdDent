@@ -475,13 +475,39 @@ public sealed class EncounterTreatmentTests
             Assert.Equal(HttpStatusCode.Created, added.StatusCode);
         }
 
-        foreach (var denied in new[] { foreign, unassigned })
+        using var anonymous = app.Client();
+        await AssertDenied(anonymous, HttpStatusCode.Unauthorized);
+        foreach (var id in new[] { 11, 15, 16 }) // Patient, Director, Nurse
         {
-            using var rejected = await denied.GetAsync(url);
-            Assert.Equal(HttpStatusCode.NotFound, rejected.StatusCode);
+            using var client = await app.AsAsync(id);
+            await AssertDenied(client, HttpStatusCode.Forbidden);
         }
-        using var wrongEncounter = await doctor.GetAsync(AddendaRoute(305));
-        Assert.Equal(HttpStatusCode.NotFound, wrongEncounter.StatusCode);
+        await AssertDenied(foreign, HttpStatusCode.NotFound);
+        await AssertDenied(unassigned, HttpStatusCode.NotFound);
+        await AssertDenied(doctor, HttpStatusCode.NotFound, 305);
+        await InDb(app, async db =>
+        {
+            Assert.False(await db.Set<ClinicalAuditEvent>().AnyAsync(row => row.Action == ClinicalAuditAction.HistoryRead));
+            var rows = await db.Set<TreatmentAddendum>().ToArrayAsync();
+            Assert.Equal(keys, rows.Select(row => row.RequestId).OrderBy(key => key).ToArray());
+            Assert.All(rows, row => Assert.Equal((101, 301, 13, "Synthetic hidden addendum"),
+                (row.ClinicId, row.AppointmentId, row.AuthorUserId, row.Note)));
+        });
+
+        async Task AssertDenied(HttpClient client, HttpStatusCode status, int appointmentId = 301)
+        {
+            using var rejected = await client.GetAsync(AddendaRoute(appointmentId));
+            Assert.Equal(status, rejected.StatusCode);
+            var body = await rejected.Content.ReadAsStringAsync();
+            Assert.DoesNotContain("Synthetic finding", body);
+            Assert.DoesNotContain("Synthetic plan", body);
+            Assert.DoesNotContain("Synthetic hidden addendum", body);
+            Assert.DoesNotContain("signedUtc", body, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("items", body, StringComparison.OrdinalIgnoreCase);
+            foreach (var key in keys)
+                Assert.DoesNotContain(key.ToString(), body);
+        }
+
         foreach (var invalid in new[] { "?page=0", "?page=1001", "?pageSize=0", "?pageSize=51" })
         {
             using var rejected = await doctor.GetAsync(url + invalid);
