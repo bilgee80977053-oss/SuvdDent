@@ -89,6 +89,8 @@ public sealed class AppointmentApiTests
             clinic.AddressLine = "Synthetic address"; clinic.TimeZoneId = "Asia/Ulaanbaatar";
             clinic.TimeZoneStatus = TimeZoneStatus.Verified; clinic.TimeZoneVerifiedAtUtc = DateTime.UtcNow;
             clinic.TimeZoneVerifiedByUserId = 15; clinic.TimeZoneVerifiedClinicId = 101;
+            db.Users.Add(new User { Id = 28, ClinicId = 101, Role = Role.Accountant, FullName = "Synthetic accountant",
+                Email = "user28@example.invalid", PasswordHash = user.PasswordHash, IsEmailVerified = true });
             db.Users.Add(new User { Id = 27, ClinicId = 101, Role = Role.Patient, FullName = "Synthetic second patient",
                 Email = "user27@example.invalid", PasswordHash = BCrypt.Net.BCrypt.HashPassword(DentalApiFactory.Password, workFactor: 4), IsEmailVerified = true });
             db.Patients.Add(new Patient { Id = 43, ClinicId = 101, UserId = 27, FullName = "Synthetic second patient" });
@@ -1059,15 +1061,55 @@ public sealed class AppointmentApiTests
             Assert.DoesNotContain(hidden, json, StringComparison.OrdinalIgnoreCase);
     }
 
+    private static async Task<string> BookingState(Factory app)
+    {
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        return JsonSerializer.Serialize(new
+        {
+            Appointments = await db.Appointments.OrderBy(a => a.Id).ToArrayAsync(),
+            Moves = await db.AppointmentReschedules.ToArrayAsync(),
+            Notifications = await db.Set<NotificationOutbox>().OrderBy(n => n.Id).ToArrayAsync()
+        });
+    }
+
+    [Theory]
+    [InlineData(0, 101, HttpStatusCode.Unauthorized)]
+    [InlineData(13, 101, HttpStatusCode.Forbidden)] // Doctor
+    [InlineData(15, 101, HttpStatusCode.Forbidden)] // Director
+    [InlineData(16, 101, HttpStatusCode.Forbidden)] // Nurse
+    [InlineData(28, 101, HttpStatusCode.Forbidden)] // Accountant
+    [InlineData(27, 101, HttpStatusCode.NotFound)] // Another patient
+    [InlineData(12, 202, HttpStatusCode.NotFound)] // Another clinic
+    public async Task Denied_appointment_access_preserves_booking_move_history_and_outbox(
+        int user, int clinic, HttpStatusCode expected)
+    {
+        using var app = await App();
+        using var owner = await app.AsAsync(11);
+        var original = await Book(owner);
+        using var client = user == 0 ? app.Client() : await app.AsAsync(user, clinic);
+        var before = await BookingState(app);
+        var route = $"{Url}/{original.Id}";
+        await AssertStatus(await client.GetAsync(route), expected);
+        await AssertStatus(await client.GetAsync($"{route}/reschedule-slots?date=2026-11-02"), expected);
+        await AssertStatus(await client.PostAsJsonAsync(MoveUrl(original.Id),
+            MoveRequest(original.StartUtc.AddMinutes(15))), expected);
+        await AssertStatus(await client.PostAsync($"{route}/cancel", null), expected);
+        Assert.Equal(before, await BookingState(app));
+    }
+
     [Theory]
     [InlineData(0, 401)] [InlineData(13, 403)] [InlineData(15, 403)] [InlineData(16, 403)]
-    public async Task All_routes_require_authenticated_patient(int user, int expected)
+    [InlineData(28, 403)]
+    public async Task Catalog_history_notices_and_creation_require_authenticated_patient(int user, int expected)
     {
         using var app = await App(); using var client = user == 0 ? app.Client() : await app.AsAsync(user);
-        foreach (var path in new[] { "/me", "/1", "/services", "/doctors?serviceId=51", "/slots?doctorProfileId=31&serviceId=51&date=2026-11-02" })
+        foreach (var path in new[] { "/me", "/services", "/doctors?serviceId=51", "/slots?doctorProfileId=31&serviceId=51&date=2026-11-02" })
             await AssertStatus(await client.GetAsync(Url + path), (HttpStatusCode)expected);
+        await AssertStatus(await client.GetAsync(NoticesUrl), (HttpStatusCode)expected);
         await AssertStatus(await client.PostAsJsonAsync(Url, Request()), (HttpStatusCode)expected);
         Assert.Equal(0, await Count(app));
+        Assert.Empty(await Outbox(app));
     }
 
     [Theory]
