@@ -139,7 +139,8 @@ void main() {
       DentalApi newApi(_LoopbackTransport wire) =>
           DentalApi(settings, client: wire);
       final wire = _LoopbackTransport();
-      final originalOwner = newApi(_LoopbackTransport());
+      final ownerWire = _LoopbackTransport();
+      final originalOwner = newApi(ownerWire);
       final competitor = newApi(_LoopbackTransport());
       addTearDown(originalOwner.close);
       addTearDown(competitor.close);
@@ -206,6 +207,27 @@ void main() {
       expect(original.doctorProfileId, 31);
       expect(original.serviceId, 51);
       expect(original.status, 'Confirmed');
+
+      // An empty GUID string exercises MVC validation over real HTTP.
+      await tester.runAsync(() async {
+        await expectLater(
+          originalOwner.rescheduleAppointment(original, _time(10, 45), ''),
+          throwsA(
+            isA<ApiFailure>()
+                .having((e) => e.status, 'status', 400)
+                .having(
+                  (e) => e.message,
+                  'message',
+                  'Захиалгын мэдээлэл буруу байна.',
+                ),
+          ),
+        );
+        expect(ownerWire.moves.single.status, 400);
+        final unchanged = await originalOwner.appointment(original.id);
+        expect(unchanged.startUtc, original.startUtc);
+        expect(unchanged.endUtc, original.endUtc);
+        expect(unchanged.status, original.status);
+      });
 
       await _tap(
         tester,
