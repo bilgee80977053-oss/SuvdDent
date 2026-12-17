@@ -453,8 +453,12 @@ public sealed class EncounterTreatmentTests
         Assert.Equal(ConnectionState.Closed, db.Database.GetDbConnection().State);
     }
 
-    [Fact]
-    public async Task Addenda_discovery_is_bounded_metadata_only_deterministic_and_encounter_scoped()
+    // A fresh host per role keeps each case at four logins under the five-per-minute limit.
+    [Theory]
+    [InlineData(11)] // Patient
+    [InlineData(15)] // Director
+    [InlineData(16)] // Nurse
+    public async Task Addenda_discovery_is_bounded_metadata_only_deterministic_and_encounter_scoped(int deniedUserId)
     {
         using var app = await App(enabled: true);
         using var doctor = await app.AsAsync(13);
@@ -477,11 +481,8 @@ public sealed class EncounterTreatmentTests
 
         using var anonymous = app.Client();
         await AssertDenied(anonymous, HttpStatusCode.Unauthorized);
-        foreach (var id in new[] { 11, 15, 16 }) // Patient, Director, Nurse
-        {
-            using var client = await app.AsAsync(id);
-            await AssertDenied(client, HttpStatusCode.Forbidden);
-        }
+        using var wrongRole = await app.AsAsync(deniedUserId);
+        await AssertDenied(wrongRole, HttpStatusCode.Forbidden);
         await AssertDenied(foreign, HttpStatusCode.NotFound);
         await AssertDenied(unassigned, HttpStatusCode.NotFound);
         await AssertDenied(doctor, HttpStatusCode.NotFound, 305);
