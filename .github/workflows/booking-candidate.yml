@@ -210,3 +210,109 @@ jobs:
           test -s build/web/index.html
           test -s build/web/main.dart.js
           test -s build/web/manifest.json
+
+      - name: Check SuvdDent welcome on loopback Chrome at 390x844 and 1280x960
+        timeout-minutes: 3
+        shell: python
+        run: |
+          import http.server, json, shutil, subprocess, sys, tempfile, threading, time, urllib.request
+          from pathlib import Path
+          sys.path.insert(0, "backend/scripts")
+          from academic_browser_probe import DevTools, WALK, stop_browser
+
+          class Static(http.server.SimpleHTTPRequestHandler):
+              def __init__(self, *args):
+                  super().__init__(*args, directory="mobile/build/web")
+              def log_message(self, *args):
+                  pass
+              def end_headers(self):
+                  self.send_header("Content-Security-Policy",
+                      "default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; "
+                      "style-src 'self' 'unsafe-inline'; connect-src 'self' data: blob:; object-src 'none'")
+                  super().end_headers()
+
+          class Probe(DevTools):
+              def receive(self):
+                  row = super().receive()
+                  event, data = row.get("method"), row.get("params", {})
+                  if (event == "Runtime.exceptionThrown" or
+                      event == "Runtime.consoleAPICalled" and data["type"] in ("error", "assert") or
+                      event == "Log.entryAdded" and data["entry"]["level"] == "error"):
+                      raise RuntimeError(f"Critical Chrome error: {event}")
+                  return row
+
+          chrome = shutil.which("google-chrome")
+          if not chrome:
+              raise RuntimeError("Hosted Chrome unavailable")
+          client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+          with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Static) as server:
+              threading.Thread(target=server.serve_forever, daemon=True).start()
+              port = server.server_port
+              root = f"http://127.0.0.1:{port}/"
+              for width, height in [(390, 844), (1280, 960)]:
+                  with tempfile.TemporaryDirectory() as profile:
+                      browser = subprocess.Popen([
+                          chrome, "--headless=new", "--no-first-run", "--no-default-browser-check",
+                          "--disable-background-networking", "--disable-component-update", "--disable-sync",
+                          "--disable-quic", "--proxy-server=http://127.0.0.1:1",
+                          "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
+                          "--remote-debugging-address=127.0.0.1", "--remote-debugging-port=0",
+                          f"--user-data-dir={profile}", "about:blank"
+                      ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                      try:
+                          marker = Path(profile) / "DevToolsActivePort"
+                          deadline = time.monotonic() + 15
+                          while not marker.exists():
+                              if browser.poll() is not None or time.monotonic() > deadline:
+                                  raise RuntimeError("Sandboxed Chrome unavailable")
+                              time.sleep(.1)
+                          debug = int(marker.read_text().splitlines()[0])
+                          with client.open(f"http://127.0.0.1:{debug}/json/list", timeout=5) as response:
+                              endpoint = next(p["webSocketDebuggerUrl"] for p in json.load(response)
+                                              if p["type"] == "page" and p["url"] == "about:blank")
+                          tab = Probe(endpoint, port, port)
+                          for domain in ("Page", "Network", "Runtime", "Log"):
+                              tab.command(domain + ".enable")
+                          tab.command("Fetch.enable", patterns=[{"urlPattern": "http*://*"}])
+                          tab.command("Emulation.setDeviceMetricsOverride", width=width, height=height,
+                                      mobile=False, deviceScaleFactor=1)
+                          tab.command("Page.navigate", url=root)
+                          deadline = time.monotonic() + 40
+                          while time.monotonic() < deadline:
+                              ready = tab.evaluate("(() => {" + WALK + """
+                                find('flt-semantics-placeholder')[0]?.click();
+                                const nodes = find('flt-semantics');
+                                const text = nodes.map(label).join(' ');
+                                return {title: document.title, url: location.href, w: innerWidth, h: innerHeight,
+                                  heading: text.includes('Шүдний эмчид') && text.includes('цаг захиалах'),
+                                  button: nodes.some(n => label(n).includes('Үргэлжлүүлэх') &&
+                                    n.getAttribute('role') === 'button' && n.getAttribute('aria-disabled') !== 'true')};
+                              })()""")
+                              if ready and ready["heading"] and ready["button"]:
+                                  break
+                              time.sleep(.2)
+                          else:
+                              raise RuntimeError(f"Missing welcome semantics at {width}")
+                          if (ready["title"], ready["url"], ready["w"], ready["h"]) != ("SuvdDent", root, width, height):
+                              raise RuntimeError("Unexpected title, route or viewport")
+                          time.sleep(1)
+                          png = tab.command("Page.captureScreenshot", format="png")["data"]
+                          pixels = tab.command("Runtime.evaluate", awaitPromise=True, returnByValue=True,
+                              expression="""(async () => {
+                                const image = new Image();
+                                image.src = 'data:image/png;base64,""" + png + """';
+                                await image.decode();
+                                const c = document.createElement('canvas');
+                                c.width = c.height = 100;
+                                const ctx = c.getContext('2d');
+                                ctx.drawImage(image,0,0,100,100);
+                                const p = new Uint32Array(ctx.getImageData(0,0,100,100).data.buffer);
+                                return new Set(p).size;
+                              })()""")["result"].get("value", 0)
+                          if pixels < 50 or tab.outside or any(k.startswith("/api/") for k in tab.api_responses):
+                              raise RuntimeError("Insufficient pixel variation or unexpected network request")
+                          tab.close()
+                          print(f"{width}x{height}: SuvdDent / welcome, enabled Continue, {pixels} sampled colors, no critical errors")
+                      finally:
+                          stop_browser(browser)
+              server.shutdown()
