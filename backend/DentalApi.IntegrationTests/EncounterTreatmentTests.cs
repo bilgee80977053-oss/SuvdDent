@@ -453,8 +453,12 @@ public sealed class EncounterTreatmentTests
         Assert.Equal(ConnectionState.Closed, db.Database.GetDbConnection().State);
     }
 
-    [Fact]
-    public async Task Addenda_discovery_is_bounded_metadata_only_deterministic_and_encounter_scoped()
+    // A fresh host per role keeps each case at four logins under the five-per-minute limit.
+    [Theory]
+    [InlineData(11)] // Patient
+    [InlineData(15)] // Director
+    [InlineData(16)] // Nurse
+    public async Task Addenda_discovery_is_bounded_metadata_only_deterministic_and_encounter_scoped(int deniedUserId)
     {
         using var app = await App(enabled: true);
         using var doctor = await app.AsAsync(13);
@@ -475,13 +479,36 @@ public sealed class EncounterTreatmentTests
             Assert.Equal(HttpStatusCode.Created, added.StatusCode);
         }
 
-        foreach (var denied in new[] { foreign, unassigned })
+        using var anonymous = app.Client();
+        await AssertDenied(anonymous, HttpStatusCode.Unauthorized);
+        using var wrongRole = await app.AsAsync(deniedUserId);
+        await AssertDenied(wrongRole, HttpStatusCode.Forbidden);
+        await AssertDenied(foreign, HttpStatusCode.NotFound);
+        await AssertDenied(unassigned, HttpStatusCode.NotFound);
+        await AssertDenied(doctor, HttpStatusCode.NotFound, 305);
+        await InDb(app, async db =>
         {
-            using var rejected = await denied.GetAsync(url);
-            Assert.Equal(HttpStatusCode.NotFound, rejected.StatusCode);
+            Assert.False(await db.Set<ClinicalAuditEvent>().AnyAsync(row => row.Action == ClinicalAuditAction.HistoryRead));
+            var rows = await db.Set<TreatmentAddendum>().ToArrayAsync();
+            Assert.Equal(keys, rows.Select(row => row.RequestId).OrderBy(key => key).ToArray());
+            Assert.All(rows, row => Assert.Equal((101, 301, 13, "Synthetic hidden addendum"),
+                (row.ClinicId, row.AppointmentId, row.AuthorUserId, row.Note)));
+        });
+
+        async Task AssertDenied(HttpClient client, HttpStatusCode status, int appointmentId = 301)
+        {
+            using var rejected = await client.GetAsync(AddendaRoute(appointmentId));
+            Assert.Equal(status, rejected.StatusCode);
+            var body = await rejected.Content.ReadAsStringAsync();
+            Assert.DoesNotContain("Synthetic finding", body);
+            Assert.DoesNotContain("Synthetic plan", body);
+            Assert.DoesNotContain("Synthetic hidden addendum", body);
+            Assert.DoesNotContain("signedUtc", body, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("items", body, StringComparison.OrdinalIgnoreCase);
+            foreach (var key in keys)
+                Assert.DoesNotContain(key.ToString(), body);
         }
-        using var wrongEncounter = await doctor.GetAsync(AddendaRoute(305));
-        Assert.Equal(HttpStatusCode.NotFound, wrongEncounter.StatusCode);
+
         foreach (var invalid in new[] { "?page=0", "?page=1001", "?pageSize=0", "?pageSize=51" })
         {
             using var rejected = await doctor.GetAsync(url + invalid);

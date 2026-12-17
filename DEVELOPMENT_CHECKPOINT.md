@@ -1,5 +1,14 @@
 # Development checkpoint
 
+## P0 booking handoff and addenda discovery (WIP)
+
+Draft #78 at `ce3991f0e97bffac8058cac5c03f206d86f5b90e` is the base verified by run 50017200553.
+Matrix and synthetic denial assertions at `e2c53989dd15c96d46275d4c6b19e444dffcac58` change no API behavior.
+Diff check passed. Offline restore failed with NU1101 for Npgsql.EntityFrameworkCore.PostgreSQL
+and NU1102 for Microsoft.Bcl.Cryptography >= 10.0.16. Build and tests skipped.
+Next gate is an approved cached Release build and non-PostgreSQL suite including
+EncounterTreatmentTests on the branch head. Disposable PostgreSQL work remains pending owner approval.
+
 ## P0 patient estimate GET (WIP)
 
 Draft #72 at `993ae98d4fc085ebab02343e28af545338521865` is the base. Separate workflow review run [50011037495](https://github.com/bilgee80977053-oss/SuvdDent/actions/runs/50011037495) passed for that base, not this WIP.

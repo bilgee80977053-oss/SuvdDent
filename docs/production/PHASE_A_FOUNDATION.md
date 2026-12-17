@@ -61,6 +61,42 @@ It does not apply to middleware-only responses or govern client storage.
 | Platform / multi-clinic operator | Separate audience and policy. No implicit patient records access, cross-clinic staff role, or shared-clinic enrollment. |
 | Anonymous / invited user | Only declared/validated public flows; no staff directory. Invitation validity is not an authenticated role. |
 
+### Booking to encounter and addenda discovery
+
+| Identity | Patient booking API | GET /api/clinical/appointments/assigned | GET /api/clinical/appointments/{appointmentId}/treatment/addenda |
+| --- | --- | --- | --- |
+| Clinic Patient | Self in stored clinic | 403 | 403 even for own booking |
+| Clinic Doctor | 403 | Eligible assigned rows only | Own original on eligible assignment only, otherwise 404 |
+| Clinic Director | 403 | 403 | 403 |
+| Clinic Nurse | 403 | 403 | 403 |
+| Clinic Accountant | 403 | 403 by role guard | 403 by role guard |
+| System / Platform identity alone | Separate authentication scheme | No Clinic Doctor authority | No Clinic Doctor authority |
+| Anonymous | 401 | 401 | 401 |
+| Receptionist | Undefined | Undefined | Undefined |
+
+These are controller rules for valid requests. Platform-only and Accountant clinical
+cases are source review here. No reception or delegation policy is implied.
+
+- [Booking evidence](../../backend/APPOINTMENT_AUTHORIZATION.md) covers AppointmentsController
+  and AppointmentApiTests. Booking ownership gives no clinical read right.
+  ClinicalEncounterAccess.AssignedEncounters joins stored clinic, active patient,
+  active doctor profile and active Doctor user. Only confirmed appointments whose
+  start has arrived qualify. A future or cancelled booking cannot qualify.
+- AssignedEncounterAcceptanceController requires both AssignedEncounterAcceptance
+  and PerformedProcedureAcceptance in Testing with memory SQLite. AssignedEncounterListService
+  also filters by UTC range, active service and active doctor-service link.
+  AssignedEncounterAcceptanceTests covers bounded rows and failed audit.
+- EncounterTreatmentController.ListAddenda independently requires ClinicalTreatment
+  in Development or Testing with memory SQLite. Disabled routes return 404 for a Doctor.
+  EncounterTreatmentService.ListAddendaAsync checks page 1–1000 and size 1–50
+  before scope, requires original authorship, and commits HistoryRead before
+  releasing requestId and signedUtc per item. Storage failure returns 503.
+  EncounterTreatmentTests.Addenda_discovery_* covers pagination and audit failure.
+  New denial assertions check anonymous, patient owner, Director, Nurse, unassigned
+  and foreign doctors against populated data, including hidden references, retained
+  addenda and zero HistoryRead events before successful reads. Execution pending.
+  These separate fixtures do not verify an end-to-end booking transition.
+
 One person working across distinct clinics is a separate product decision.
 Preserve one clinic-scoped role per current staff account until approved; don't
 infer a shared identity from multiple locations, and don't reuse patient linking.
