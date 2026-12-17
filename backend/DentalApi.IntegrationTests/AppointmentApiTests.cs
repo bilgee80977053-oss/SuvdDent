@@ -438,10 +438,16 @@ public sealed class AppointmentApiTests
         await Book(owner, Request("2026-11-02T11:15:00+08:00", doctor: 36));
         var outboxBefore = (await Outbox(app)).Length;
 
-        var unchanged = await owner.GetFromJsonAsync<AppointmentSlotsResponse>(
+        using var unchangedResponse = await owner.GetAsync(
             Url + "/slots?doctorProfileId=31&serviceId=51&date=2026-11-02");
-        var options = await owner.GetFromJsonAsync<AppointmentSlotsResponse>(
+        Assert.Equal(HttpStatusCode.OK, unchangedResponse.StatusCode);
+        Assert.True(unchangedResponse.Headers.CacheControl?.NoStore);
+        var unchanged = await unchangedResponse.Content.ReadFromJsonAsync<AppointmentSlotsResponse>();
+        using var optionsResponse = await owner.GetAsync(
             $"{Url}/{original.Id}/reschedule-slots?date=2026-11-02&doctorProfileId=36&serviceId=61");
+        Assert.Equal(HttpStatusCode.OK, optionsResponse.StatusCode);
+        Assert.True(optionsResponse.Headers.CacheControl?.NoStore);
+        var options = await optionsResponse.Content.ReadFromJsonAsync<AppointmentSlotsResponse>();
         Assert.Equal("2026-11-02", options!.Date);
         Assert.Equal("Asia/Ulaanbaatar", options.TimeZoneId);
         Assert.DoesNotContain(unchanged!.Slots, s => s.StartUtc == original.StartUtc.AddMinutes(15));
@@ -489,7 +495,9 @@ public sealed class AppointmentApiTests
             await AssertStatus(await client.GetAsync(route + "&clinicId=101&userId=11"), HttpStatusCode.NotFound);
         await AssertStatus(await owner.GetAsync($"{Url}/2147483647/reschedule-slots?date=2026-11-02"), HttpStatusCode.NotFound);
         await AssertStatus(await owner.GetAsync($"{Url}/0/reschedule-slots?date=2026-11-02"), HttpStatusCode.BadRequest);
-        await AssertStatus(await owner.GetAsync($"{Url}/{original.Id}/reschedule-slots?date=02-11-2026"), HttpStatusCode.BadRequest);
+        using var invalidDate = await owner.GetAsync($"{Url}/{original.Id}/reschedule-slots?date=02-11-2026");
+        Assert.Equal(HttpStatusCode.BadRequest, invalidDate.StatusCode);
+        Assert.True(invalidDate.Headers.CacheControl?.NoStore);
         await AssertStatus(await owner.GetAsync($"{Url}/{original.Id}/reschedule-slots?date=2026-12-15"), HttpStatusCode.BadRequest);
         var start = app.Time.Now;
         app.Time.Now = original.StartUtc;
@@ -1244,7 +1252,11 @@ public sealed class AppointmentApiTests
         await Book(client, Request("2026-11-02T09:45:00+08:00", doctor:36)); // patient treatment boundary touches
         Assert.Equal(3, await Count(app));
         foreach (var date in new[] { "no-date", "2026-02-30", "2026-10-31", "2026-12-02" })
-            await AssertStatus(await client.GetAsync($"{Url}/slots?doctorProfileId=31&serviceId=51&date={date}"), HttpStatusCode.BadRequest);
+        {
+            using var invalidDate = await client.GetAsync($"{Url}/slots?doctorProfileId=31&serviceId=51&date={date}");
+            Assert.Equal(HttpStatusCode.BadRequest, invalidDate.StatusCode);
+            Assert.True(invalidDate.Headers.CacheControl?.NoStore);
+        }
     }
 
     [Fact]
