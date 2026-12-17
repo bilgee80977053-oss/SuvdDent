@@ -21,6 +21,7 @@ public sealed class AppointmentsController(AppointmentService appointments) : Co
     public async Task<IActionResult> Doctors([FromQuery] int serviceId) => Respond(await appointments.DoctorsForService(ClinicId, serviceId));
 
     [HttpGet("slots")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<IActionResult> Slots([FromQuery] int doctorProfileId, [FromQuery] int serviceId, [FromQuery] string? date) =>
         Respond(await appointments.Slots(ClinicId, UserId, doctorProfileId, serviceId, date));
 
@@ -33,6 +34,7 @@ public sealed class AppointmentsController(AppointmentService appointments) : Co
     }
 
     [HttpGet("{id:int}/reschedule-slots")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<IActionResult> RescheduleSlots(int id, [FromQuery] string? date) =>
         Respond(await appointments.RescheduleSlots(ClinicId, UserId, id, date));
 
