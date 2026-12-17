@@ -3,7 +3,6 @@ import 'package:timezone/timezone.dart' as tz;
 
 import '../core/widgets/flow_components.dart';
 import 'dental_api.dart';
-import 'live_flow_controller.dart';
 import 'models.dart';
 
 /// Presentation only: never changes backend values or slot ordering.
