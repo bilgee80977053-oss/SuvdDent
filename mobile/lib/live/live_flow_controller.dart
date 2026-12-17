@@ -447,6 +447,7 @@ class LiveFlowController extends ChangeNotifier {
         appointment != null) {
       return;
     }
+    final wasUncertain = uncertainBooking;
     uncertainBooking = true;
     try {
       final result = await api.book(
@@ -467,7 +468,8 @@ class LiveFlowController extends ChangeNotifier {
       } else if (failure.status != null &&
           failure.status! >= 400 &&
           failure.status! < 500) {
-        uncertainBooking = false;
+        // Throttling a retry says nothing about the original POST.
+        uncertainBooking = wasUncertain && failure.status == 429;
       }
       rethrow;
     }

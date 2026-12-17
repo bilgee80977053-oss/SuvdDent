@@ -946,13 +946,28 @@ void main() {
       );
     },
   );
-  for (final functional in [false, true]) {
+  for (final (functional, throttledRetry, description) in [
+    (
+      false,
+      false,
+      'LIVE eight-step login booking uses mocked API responses and paginated history',
+    ),
+    (
+      true,
+      false,
+      'Functional booking exposes saved email consent before confirmation',
+    ),
+    (
+      false,
+      true,
+      'LIVE booking keeps the same intent after timeout then throttled retry',
+    ),
+  ]) {
     testWidgets(
-      functional
-          ? 'Functional booking exposes saved email consent before confirmation'
-          : 'LIVE eight-step login booking uses mocked API responses and paginated history',
+      description,
       (tester) async {
         var bookings = 0, preferenceWrites = 0;
+        final bookingBodies = <String>[];
         final currentSettings = functional
             ? const _FunctionalBookingTestSettings()
             : settings;
@@ -979,6 +994,11 @@ void main() {
           if (r.url.path == '/api/appointments') {
             if (functional) expect(preferenceWrites, 1);
             bookings++;
+            if (throttledRetry) {
+              bookingBodies.add(r.body);
+              if (bookings == 1) throw TimeoutException('synthetic');
+              if (bookings == 2) return response({}, 429);
+            }
           }
           if (r.url.path == '/api/appointments/slots') {
             slotDates.add(r.url.queryParameters['date']!);
@@ -1086,6 +1106,16 @@ void main() {
         }
         await press('Захиалга баталгаажуулах');
         expect(bookings, 1);
+        if (throttledRetry) {
+          const retry = 'Ижил хүсэлтээр дахин оролдох';
+          await press(retry);
+          expect(bookings, 2);
+          expect(find.text(retry), findsOneWidget);
+          expect(find.text('Захиалга баталгаажуулах'), findsNothing);
+          await press(retry);
+          expect(bookings, 3);
+          expect(bookingBodies.toSet(), hasLength(1));
+        }
         expect(
           find.text(
             functional
