@@ -183,19 +183,39 @@ jobs:
           set -euo pipefail
           flutter pub get --enforce-lockfile
           flutter analyze --no-pub
-          flutter test --no-pub --reporter expanded | tee "$RUNNER_TEMP/flutter-expanded.log"
-          python3 - "$RUNNER_TEMP/flutter-expanded.log" <<'PYCOUNT'
-          import re, sys
-          from pathlib import Path
-          text = Path(sys.argv[1]).read_text()
-          counts = re.findall(r"[+](\d+)(?: ~(\d+))?: All tests passed!", text)
+          flutter test --no-pub --machine > "$RUNNER_TEMP/flutter.jsonl"
+          python3 - "$RUNNER_TEMP/flutter.jsonl" <<'PYCOUNT'
+          import json, sys
           focus = "Booking rejects another day and recovers on retry"
-          if not any(line.rstrip().endswith("live_api_test.dart: " + focus) for line in text.splitlines()):
-              raise SystemExit("Missing focused slot test in full Flutter output")
-          if len(counts) != 1 or int(counts[0][0]) < 294 or int(counts[0][1] or 0):
+          starts, finished, done = {}, {}, []
+          with open(sys.argv[1]) as stream:
+              for line in stream:
+                  if not line.strip():
+                      continue
+                  event = json.loads(line)
+                  kind = event.get("type")
+                  if kind == "testStart":
+                      test = event["test"]
+                      if test["id"] in starts:
+                          raise SystemExit("Duplicate Flutter test start")
+                      starts[test["id"]] = test["name"]
+                  elif kind == "testDone":
+                      key = event["testID"]
+                      if key not in starts or key in finished:
+                          raise SystemExit("Unmatched Flutter completion")
+                      finished[key] = event
+                  elif kind == "done":
+                      done.append(event["success"])
+          if done != [True] or starts.keys() != finished.keys():
+              raise SystemExit("Incomplete or unsuccessful Flutter suite")
+          visible = {key: row for key, row in finished.items() if not row["hidden"]}
+          matches = [key for key, name in starts.items() if name == focus]
+          if len(matches) != 1 or matches[0] not in visible:
+              raise SystemExit("Expected one visible slot recovery test")
+          if len(visible) < 294 or any(row["result"] != "success" or row["skipped"] is not False for row in visible.values()):
               raise SystemExit("Expected at least 294 Flutter passes and no skips")
-          print(f"::notice::Passed in full suite: {focus}")
-          print(f"::notice::Flutter passed={counts[0][0]} skipped={counts[0][1] or 0}")
+          print(f"::notice::{focus} testID={matches[0]} result=success skipped=false")
+          print(f"::notice::Flutter selected={len(visible)} passed={len(visible)} skipped=0 failed=0")
           PYCOUNT
       - name: Verify Flutter with the loopback booking and clinician APIs (synthetic only)
         shell: bash
