@@ -11,6 +11,7 @@ public record AppointmentResult(int Status, object Data);
 
 public sealed class AppointmentService(AppDbContext db, ClinicSchedulingPolicy policy, TimeProvider clock)
 {
+    internal const string InvalidRequestMessage = "Захиалгын мэдээлэл буруу байна.";
     private static AppointmentResult Error(int status, string message) => new(status, new { message });
     private static AppointmentResult Conflict() => Error(409, "Сонгосон цаг боломжгүй эсвэл захиалга давхацлаа.");
     private IQueryable<DoctorProfile> Doctors(int clinic) => db.DoctorProfiles.AsNoTracking().Where(d =>
@@ -172,7 +173,7 @@ public sealed class AppointmentService(AppDbContext db, ClinicSchedulingPolicy p
     public async Task<AppointmentResult> Create(int clinic, int user, CreateAppointmentRequest request)
     {
         if (request.DoctorProfileId <= 0 || request.ServiceId <= 0 || request.RequestId == Guid.Empty ||
-            !ParseStart(request.StartUtc, out var start)) return Error(400, "Захиалгын мэдээлэл буруу байна.");
+            !ParseStart(request.StartUtc, out var start)) return Error(400, InvalidRequestMessage);
         start = start.ToUniversalTime();
         int? validatedPatient = null;
         try
@@ -257,7 +258,7 @@ public sealed class AppointmentService(AppDbContext db, ClinicSchedulingPolicy p
     public async Task<AppointmentResult> Reschedule(int clinic, int user, int id, RescheduleAppointmentRequest request)
     {
         if (id <= 0 || request.RequestId == Guid.Empty || !ParseStart(request.StartUtc, out var start))
-            return Error(400, "Захиалгын мэдээлэл буруу байна.");
+            return Error(400, InvalidRequestMessage);
         start = start.ToUniversalTime();
         try
         {
