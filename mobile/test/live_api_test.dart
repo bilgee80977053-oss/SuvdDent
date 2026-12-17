@@ -93,7 +93,7 @@ http.Response standard(http.Request request) {
     '/api/appointments/services' => response([serviceJson]),
     '/api/appointments/doctors' => response([doctorJson]),
     '/api/appointments/slots' => response({
-      'date': '2030-01-02',
+      'date': request.url.queryParameters['date'],
       'timeZoneId': 'Asia/Ulaanbaatar',
       'slots': [slotJson],
     }),
@@ -173,6 +173,35 @@ void main() {
       expect(requests, 0);
     },
   );
+  test('Booking rejects another day and recovers on retry', () async {
+    var wrongDay = false;
+    final f = LiveFlowController(
+      makeApi((r) {
+        if (wrongDay && r.url.path == '/api/appointments/slots') {
+          return response({
+            'date': '2030-01-03',
+            'timeZoneId': 'Asia/Ulaanbaatar',
+            'slots': [slotJson],
+          });
+        }
+        return standard(r);
+      }),
+    );
+    addTearDown(f.dispose);
+    await prepare(f);
+    wrongDay = true;
+    await f.loadSlots();
+    expect(f.date, '2030-01-02');
+    expect(f.error, 'Боломжит цагийн огноо буруу байна.');
+    expect(f.availability, isNull);
+    expect(f.slot, isNull);
+    expect(f.requestId, isNull);
+    wrongDay = false;
+    await f.loadSlots();
+    expect(f.error, isNull);
+    expect(f.availability!.slots, hasLength(1));
+  });
+
   test('Rescheduling slot discovery is authenticated and advisory', () async {
     const date = '2030-01-02';
     var dateFromServer = date;
@@ -481,7 +510,7 @@ void main() {
         makeApi(
           (r) => r.url.path.endsWith('/slots')
               ? response({
-                  'date': '2030-01-02',
+                  'date': r.url.queryParameters['date'],
                   'timeZoneId': zone,
                   'slots': [],
                 })
