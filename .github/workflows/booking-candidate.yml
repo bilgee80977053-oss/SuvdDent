@@ -1,0 +1,78 @@
+name: Booking candidate acceptance
+run-name: Booking base ${{ github.event.pull_request.base.sha }}
+
+on:
+  pull_request:
+    branches: [feature/suvddent-booking-cache-guard]
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  booking:
+    # This stacked PR supplies the workflow. Test only the reviewed #66 base.
+    if: >-
+      github.repository == 'bilgee80977053-oss/SuvdDent' &&
+      github.event.repository.private == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'feature/suvddent-ci-booking-review' &&
+      github.event.pull_request.base.sha == 'bcb5b5106c5bdca407d80bcc625a5f826da12906'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      FLUTTER_SUPPRESS_ANALYTICS: 'true'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: '10.0.405'
+      - name: Run offline backend regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          if [[ -v NEXORA_PG_TEST_CONNECTION || -v PGPASSWORD ]]; then
+            exit 1
+          fi
+          dotnet test backend/NexoraDental.sln -c Release --filter 'Category!=PostgreSqlIntegration&Category!=PostgreSqlConcurrency'
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.base.sha }}
+      - name: Verify exact candidate and install pinned Flutter
+        shell: bash
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.base.sha }}
+          FLUTTER_REVISION: abaf9c523780a608bd46686fd5e53740a07077f8
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          sdk="$RUNNER_TEMP/flutter-sdk"
+          git init "$sdk"
+          git -C "$sdk" remote add origin https://github.com/flutter/flutter.git
+          git -C "$sdk" fetch --depth=1 origin refs/tags/3.47.7:refs/tags/3.47.7
+          git -C "$sdk" checkout --detach "$FLUTTER_REVISION"
+          test "$(git -C "$sdk" rev-parse 'refs/tags/3.47.7^{commit}')" = "$FLUTTER_REVISION"
+          echo "$sdk/bin" >> "$GITHUB_PATH"
+      - name: Analyze and run Flutter widget tests
+        working-directory: mobile
+        shell: bash
+        run: |
+          set -euo pipefail
+          flutter pub get --enforce-lockfile
+          flutter analyze --no-pub
+          flutter test --no-pub --reporter expanded
+      - name: Verify Flutter with the loopback booking and clinician APIs (synthetic only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -v NEXORA_PG_TEST_CONNECTION || -v PGPASSWORD || -v SUVDDENT_FLUTTER_TOOL || -v SUVDDENT_E2E_FLUTTER ]]; then
+            echo 'Unexpected PostgreSQL or Flutter loopback opt-in.' >&2
+            exit 1
+          fi
+          SUVDDENT_FLUTTER_TOOL="$(command -v flutter)" dotnet test backend/DentalApi.IntegrationTests/DentalApi.IntegrationTests.csproj \
+            -c Release --filter 'Category=ClinicalFlutterLoopback'
+          SUVDDENT_E2E_FLUTTER="$(command -v flutter)" dotnet test backend/DentalApi.IntegrationTests/DentalApi.IntegrationTests.csproj \
+            -c Release --filter 'Category=FlutterLoopback'
