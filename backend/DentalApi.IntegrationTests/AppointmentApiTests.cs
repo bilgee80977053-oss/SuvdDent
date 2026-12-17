@@ -568,16 +568,13 @@ public sealed class AppointmentApiTests
         var replacementStart = original.StartUtc.AddHours(2);
         if (mode == "doctor") await Book(other, Request(replacementStart.ToString("O")));
         if (mode == "patient") await Book(owner, Request(replacementStart.ToString("O"), doctor: 36));
-        var originalCount = await Count(app);
-        var originalOutbox = (await Outbox(app)).Select(n => n.Id).Order().ToArray();
+        var before = await BookingState(app);
         app.Failure.Enabled = mode == "commit";
         await AssertStatus(await owner.PostAsJsonAsync(MoveUrl(original.Id), MoveRequest(replacementStart)),
             mode == "commit" ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.Conflict);
         app.Failure.Enabled = false;
         Assert.Equal(original, await owner.GetFromJsonAsync<AppointmentResponse>($"{Url}/{original.Id}"));
-        Assert.Equal(originalCount, await Count(app));
-        Assert.Equal(originalOutbox, (await Outbox(app)).Select(n => n.Id).Order());
-        await Mutate(app, async db => Assert.Empty(await db.AppointmentReschedules.ToArrayAsync()));
+        Assert.Equal(before, await BookingState(app));
     }
 
     [Theory]
