@@ -238,6 +238,7 @@ jobs:
                   if (event == "Runtime.exceptionThrown" or
                       event == "Runtime.consoleAPICalled" and data["type"] in ("error", "assert") or
                       event == "Log.entryAdded" and data["entry"]["level"] == "error"):
+                      print(f"::error::Critical Chrome error: {event} at {width}")
                       raise RuntimeError(f"Critical Chrome error: {event}")
                   return row
 
@@ -249,6 +250,7 @@ jobs:
               threading.Thread(target=server.serve_forever, daemon=True).start()
               port = server.server_port
               root = f"http://127.0.0.1:{port}/"
+              failures = []
               for width, height in [(390, 844), (1280, 960)]:
                   with tempfile.TemporaryDirectory() as profile:
                       browser = subprocess.Popen([
@@ -277,25 +279,49 @@ jobs:
                           tab.command("Emulation.setDeviceMetricsOverride", width=width, height=height,
                                       mobile=False, deviceScaleFactor=1)
                           tab.command("Page.navigate", url=root)
-                          deadline = time.monotonic() + 40
-                          while time.monotonic() < deadline:
-                              ready = tab.evaluate("(() => {" + WALK + """
-                                find('flt-semantics-placeholder')[0]?.click();
-                                const nodes = find('flt-semantics');
-                                const text = nodes.map(label).join(' ');
-                                return {title: document.title, url: location.href, w: innerWidth, h: innerHeight,
-                                  heading: text.includes('Шүдний эмчид') && text.includes('цаг захиалах'),
-                                  button: nodes.some(n => label(n).includes('Үргэлжлүүлэх') &&
-                                    n.getAttribute('role') === 'button' && n.getAttribute('aria-disabled') !== 'true')};
+                          def inspect():
+                              return tab.evaluate("(() => {" + WALK + """
+                                const activation = find('flt-semantics-placeholder')[0];
+                                const nodes = find('flt-semantics, [role], button, [aria-label], flt-semantics-label');
+                                const name = n => (label(n) + ' ' + n.textContent).replace(/\\s+/g,' ');
+                                const center = n => {
+                                  if (!n) return null;
+                                  const r = n.getBoundingClientRect();
+                                  const x = r.left+r.width/2, y = r.top+r.height/2;
+                                  return r.width>0 && r.height>0 && x>0 && y>0 && x<innerWidth && y<innerHeight ? {x,y} : null;
+                                };
+                                const heading = nodes.find(n => name(n).includes('Шүдний эмчид цаг захиалах') && center(n));
+                                const button = nodes.find(n => n.matches('button,[role=button]') &&
+                                  name(n).includes('Үргэлжлүүлэх') && !n.disabled && n.getAttribute('aria-disabled') !== 'true');
+                                return {title:document.title==='SuvdDent', root:location.pathname==='/' && !location.search &&
+                                  (!location.hash || location.hash==='#/'), w:innerWidth,h:innerHeight,
+                                  placeholder:!!activation, canvas:find('canvas').length, semantics:find('flt-semantics').length,
+                                  heading:!!heading, button:!!button, point:center(button),
+                                  login:nodes.some(n => name(n).includes('Нэвтрэх') && center(n)),
+                                  oldHeading:find('flt-semantics').some(n => label(n).includes('Шүдний эмчид')),
+                                  oldButton:find('flt-semantics[role=button]').some(n => label(n).includes('Үргэлжлүүлэх'))};
                               })()""")
-                              if ready and ready["heading"] and ready["button"]:
+
+                          tab.command("Accessibility.enable")
+                          deadline = time.monotonic() + 40
+                          activation = 0
+                          while time.monotonic() < deadline:
+                              ready = inspect()
+                              if ready and ready["placeholder"] and not activation:
+                                  tab.evaluate("(() => {" + WALK + """
+                                    const p = find('flt-semantics-placeholder')[0];
+                                    if (p) {p.focus(); p.click();}
+                                  })()""")
+                                  activation = 1
+                              elif ready and ready["placeholder"] and activation == 1:
+                                  for event in ("keyDown", "keyUp"):
+                                      tab.command("Input.dispatchKeyEvent", type=event, key="Enter", code="Enter", windowsVirtualKeyCode=13)
+                                  activation = 2
+                              if ready and ready["heading"] and ready["point"]:
                                   break
-                              time.sleep(.2)
-                          else:
-                              raise RuntimeError(f"Missing welcome semantics at {width}")
-                          if (ready["title"], ready["url"], ready["w"], ready["h"]) != ("SuvdDent", root, width, height):
-                              raise RuntimeError("Unexpected title, route or viewport")
+                              time.sleep(.15)
                           time.sleep(1)
+                          ready = inspect()
                           png = tab.command("Page.captureScreenshot", format="png")["data"]
                           pixels = tab.command("Runtime.evaluate", awaitPromise=True, returnByValue=True,
                               expression="""(async () => {
@@ -309,10 +335,37 @@ jobs:
                                 const p = new Uint32Array(ctx.getImageData(0,0,100,100).data.buffer);
                                 return new Set(p).size;
                               })()""")["result"].get("value", 0)
-                          if pixels < 50 or tab.outside or any(k.startswith("/api/") for k in tab.api_responses):
-                              raise RuntimeError("Insufficient pixel variation or unexpected network request")
+                          static = [tab.api_responses.get(path, 0) for path in ("/","/flutter_bootstrap.js","/main.dart.js")]
+                          ax = tab.command("Accessibility.getFullAXTree")["nodes"]
+                          names = [" ".join(n.get("name", {}).get("value", "").split()) for n in ax if not n["ignored"]]
+                          signals = dict(ready, activation=activation, colors=pixels, static=static, outside=len(tab.outside),
+                                         axHeading=any("Шүдний эмчид цаг захиалах" in n for n in names),
+                                         axButton=any("Үргэлжлүүлэх" in n for n in names))
+                          print(f"::notice::Welcome {signals}", flush=True)
+                          if not (ready["heading"] and ready["point"] and ready["title"] and ready["root"]
+                                  and (ready["w"],ready["h"]) == (width,height)
+                                  and tab.evaluate("location.origin + '/'") == root and pixels >= 50
+                                  and static == [200,200,200] and not tab.outside
+                                  and not any(k.startswith("/api/") for k in tab.api_responses)):
+                              print(f"::error::Welcome check failed {signals}")
+                              failures.append(width)
+                          else:
+                              for event in ("mousePressed","mouseReleased"):
+                                  tab.command("Input.dispatchMouseEvent", type=event, button="left", clickCount=1, **ready["point"])
+                              deadline = time.monotonic()+10
+                              while time.monotonic() < deadline:
+                                  after = inspect()
+                                  if after["login"] and not after["heading"]:
+                                      break
+                                  time.sleep(.15)
+                              else:
+                                  print(f"::error::Continue did not open login at {width}")
+                                  failures.append(width)
+                              if tab.outside or any(k.startswith("/api/") for k in tab.api_responses):
+                                  raise RuntimeError("Unexpected network request")
                           tab.close()
-                          print(f"{width}x{height}: SuvdDent / welcome, enabled Continue, {pixels} sampled colors, no critical errors")
                       finally:
                           stop_browser(browser)
               server.shutdown()
+              if failures:
+                  raise RuntimeError(f"Failed welcome viewports: {failures}")
