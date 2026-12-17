@@ -242,9 +242,9 @@ jobs:
             exit 1
           fi
           SUVDDENT_FLUTTER_TOOL="$(command -v flutter)" dotnet test backend/DentalApi.IntegrationTests/DentalApi.IntegrationTests.csproj \
-            -c Release --filter 'Category=ClinicalFlutterLoopback'
+            -c Release --filter 'Category=ClinicalFlutterLoopback' --logger "trx;LogFileName=clinical.trx" --results-directory "$RUNNER_TEMP/loopback-results"
           SUVDDENT_E2E_FLUTTER="$(command -v flutter)" dotnet test backend/DentalApi.IntegrationTests/DentalApi.IntegrationTests.csproj \
-            -c Release --filter 'Category=FlutterLoopback' --logger trx --results-directory "$RUNNER_TEMP/loopback-results"
+            -c Release --filter 'Category=FlutterLoopback' --logger "trx;LogFileName=booking.trx" --results-directory "$RUNNER_TEMP/loopback-results"
       - name: Require one passing atomic_reschedule_loopback_test.dart harness
         if: success() || failure()
         shell: python
