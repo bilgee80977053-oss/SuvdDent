@@ -103,6 +103,10 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
       _sessionChanged();
       return;
     }
+    if (appointment != null &&
+        widget.flow.resolveCancellationFromDetail(appointment)) {
+      _feedback = null;
+    }
     setState(() {
       _appointment = appointment;
       _loading = false;

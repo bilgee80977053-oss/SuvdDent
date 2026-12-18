@@ -61,6 +61,7 @@ class LiveFlowController extends ChangeNotifier {
   NotificationPreferences? notificationPreferences;
   bool emailConsent = false, smsConsent = false;
   final Set<int> uncertainCancellations = {};
+  int? _cancellationFeedbackId;
   String date = calendarDate(DateTime.now());
   LiveFlowController(this.api, {this.requestIdFactory = newRequestId}) {
     api.onUnauthorized = _unauthorized;
@@ -81,6 +82,7 @@ class LiveFlowController extends ChangeNotifier {
     final epoch = _epoch;
     bool current() => epoch == _epoch && !_disposed;
     busy = true;
+    _cancellationFeedbackId = null;
     error = null;
     notice = null;
     changed();
@@ -478,6 +480,9 @@ class LiveFlowController extends ChangeNotifier {
     final result = await api.appointments(page);
     if (!current()) return;
     history = result;
+    for (final item in result.items) {
+      _resolveCancellationRead(item);
+    }
   });
   void changeNotificationConsent({bool? email, bool? sms}) {
     if (busy || notificationPreferences == null || session == null) return;
@@ -675,6 +680,28 @@ class LiveFlowController extends ChangeNotifier {
     }
   });
 
+  // An ordinary detail or history refresh can observe a late commit too.
+  bool _resolveCancellationRead(Appointment value) {
+    if (value.status != 'Cancelled' ||
+        !uncertainCancellations.remove(value.id)) {
+      return false;
+    }
+    if (appointment?.id == value.id) appointment = value;
+    if (_cancellationFeedbackId == value.id) {
+      _cancellationFeedbackId = null;
+      error = null;
+      notice = null;
+    }
+    return true;
+  }
+
+  bool resolveCancellationFromDetail(Appointment value) {
+    if (!_resolveCancellationRead(value)) return false;
+    _replaceAppointment(value);
+    changed();
+    return true;
+  }
+
   void _replaceAppointment(Appointment value) {
     if (appointment?.id == value.id) appointment = value;
     final items = history?.items;
@@ -715,10 +742,12 @@ class LiveFlowController extends ChangeNotifier {
       } else {
         // An earlier timed-out POST may still be in flight. A Confirmed GET
         // does not establish failure, and never triggers an automatic POST.
+        _cancellationFeedbackId = id;
         notice = 'Цуцлалт баталгаажаагүй байна. Төлөвийг дахин шалгах эсвэл цуцлахыг дахин оролдоно уу.';
       }
     } on ApiFailure {
       if (!current()) return;
+      _cancellationFeedbackId = id;
       error = 'Цуцлалтын үр дүн тодорхойгүй байна. Холболтоо шалгаад төлөвийг дахин шалгана уу.';
     }
   }
