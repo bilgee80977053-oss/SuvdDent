@@ -1,5 +1,28 @@
 # Development checkpoint
 
+## P0 booking RC evidence
+
+[Candidate #95](https://github.com/bilgee80977053-oss/SuvdDent/pull/95) at [`bde5e28b25c8e74e064f9e52390b25a391714f4c`](https://github.com/bilgee80977053-oss/SuvdDent/commit/bde5e28b25c8e74e064f9e52390b25a391714f4c)
+includes the following changes. Earlier WIP entries below describe their own revisions.
+
+- [#89](https://github.com/bilgee80977053-oss/SuvdDent/pull/89) checks each slot's start in the clinic time zone
+  against the requested calendar date. A matching page date alone is insufficient.
+- [#91](https://github.com/bilgee80977053-oss/SuvdDent/pull/91) keeps an uncertain booking locked after a timeout
+  followed by HTTP 429. Retry preserves the original request ID and selection.
+- [#93](https://github.com/bilgee80977053-oss/SuvdDent/pull/93) clears an uncertain cancellation when a fresh detail
+  or history read shows the same appointment as `Cancelled`. No second write is needed.
+- #95 adds only a [reschedule widget test](mobile/test/reschedule_appointment_test.dart).
+  After timeout and 429, reopening from history sends no POST. Explicit retry
+  reuses the identical body and history shows the confirmed replacement and cancelled original.
+
+[Run 50354790656](https://github.com/bilgee80977053-oss/SuvdDent/actions/runs/50354790656),
+[job 155341169027](https://github.com/bilgee80977053-oss/SuvdDent/actions/runs/50354790656/job/155341169027)
+reported 786 backend passes, 0 failures and 6 skips. Flutter analysis was clean.
+The 299 Flutter passes include the focused replay test. Four synthetic API checks
+passed. The Web release built and Chrome started at two viewport sizes.
+Startup leaves interactive browser booking and mobile execution unverified.
+These results apply only to the candidate above. See the [remaining gates](HANDOVER.md#p0-booking-rc-acceptance).
+
 ## P0 booking handoff and addenda discovery (WIP)
 
 Draft #78 at `ce3991f0e97bffac8058cac5c03f206d86f5b90e` is the base verified by run 50017200553.

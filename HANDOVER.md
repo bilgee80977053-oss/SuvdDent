@@ -1,5 +1,26 @@
 # Autonomous development handover
 
+## P0 booking RC acceptance
+
+Use the [#95 candidate and results](DEVELOPMENT_CHECKPOINT.md#p0-booking-rc-evidence)
+for booking review. Older WIP instructions below are historical.
+
+1. Obtain fresh operator approval for the exact API and Flutter revision and
+   named disposable PostgreSQL 18 target before any database check.
+   [Run 50024928566](https://github.com/bilgee80977053-oss/SuvdDent/actions/runs/50024928566) passed 1/1 under
+   one-time approval for [#78](https://github.com/bilgee80977053-oss/SuvdDent/pull/78) at
+   [`ce3991f0e97bffac8058cac5c03f206d86f5b90e`](https://github.com/bilgee80977053-oss/SuvdDent/commit/ce3991f0e97bffac8058cac5c03f206d86f5b90e) only.
+   Follow the [rescheduling checklist](backend/DentalApi/ReschedulingAcceptance.md)
+   for separate preflight, migration and test approvals. Record candidate
+   integration and concurrency results separately from UI acceptance.
+2. On that approved isolated stack, use synthetic appointments in an actual
+   browser and on mobile. Select a clinic-local date near a UTC day boundary,
+   book once and verify detail and history. Exercise timeout, 429 and retry
+   for booking and rescheduling. Verify one booking, then one confirmed
+   replacement with the original cancelled. After a lost cancellation response,
+   refresh detail or history and verify cancellation without another write.
+   Record the SHA, client, outcome and any skips for each path.
+
 ## P0 patient estimate GET (WIP)
 
 Draft #72 at `993ae98d4fc085ebab02343e28af545338521865` is the base. Separate workflow review run [50011037495](https://github.com/bilgee80977053-oss/SuvdDent/actions/runs/50011037495) passed for that base, not this WIP.
