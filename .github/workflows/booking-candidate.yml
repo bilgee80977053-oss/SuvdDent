@@ -1,5 +1,5 @@
 name: Booking candidate acceptance
-run-name: Booking base 73ac13f3da8b3d6c3cc288bc3f95c7299bd2039a
+run-name: Booking base 9c33c829886cc2935b1cdcb01784d9a545adf43a
 
 on:
   pull_request:
@@ -17,12 +17,12 @@ jobs:
       github.event.repository.private == false &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.head_ref == 'feature/suvddent-ci-cancellation-review' &&
-      github.event.pull_request.base.sha == '73ac13f3da8b3d6c3cc288bc3f95c7299bd2039a' &&
+      github.event.pull_request.number == 94 &&
       github.base_ref == 'codex/p0-cancellation-read-recovery'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
-      EXPECTED_SHA: 73ac13f3da8b3d6c3cc288bc3f95c7299bd2039a
+      EXPECTED_SHA: 9c33c829886cc2935b1cdcb01784d9a545adf43a
       FLUTTER_SUPPRESS_ANALYTICS: 'true'
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
