@@ -129,7 +129,16 @@ void main() {
     await tap(find.widgetWithText(FilledButton, 'Нэвтрэх'));
     await tap(find.byTooltip('Миний захиалгууд'));
     await tap(find.text('Захиалгын дэлгэрэнгүй харах'));
-    await tap(find.widgetWithText(TextButton, 'Захиалга цуцлах'));
+    final cancel = find.widgetWithText(TextButton, 'Захиалга цуцлах');
+    await tester.scrollUntilVisible(
+      cancel,
+      200,
+      scrollable: find.descendant(
+        of: find.byType(AppointmentDetailScreen),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await tap(cancel);
     await tap(find.text('Тийм, цуцлах'));
     expect(reads, 3);
     expect(find.text('Цуцалсан захиалга'), findsOneWidget);
