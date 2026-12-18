@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:nexora_dental_mobile/live/live_flow_controller.dart';
 import 'package:nexora_dental_mobile/live/models.dart';
+import 'package:nexora_dental_mobile/live/reschedule_appointment_screen.dart';
 
 import 'cancellation_test.dart' show openHistory;
 import 'live_api_test.dart' as fixture;
@@ -366,6 +367,107 @@ void main() {
       }
     },
   );
+
+  testWidgets('lost move survives throttling and resumes from history', (
+    tester,
+  ) async {
+    final bodies = <String>[];
+    late DateTime start;
+    late Map<String, dynamic> moved;
+    await openHistory(tester, (r) {
+      if (r.url.path.endsWith('/reschedule-slots')) {
+        final day = r.url.queryParameters['date']!;
+        start = DateTime.parse('${day}T01:30:00Z');
+        final end = start.add(const Duration(minutes: 30)).toIso8601String();
+        moved = {
+          ...replacement,
+          'startUtc': start.toIso8601String(),
+          'endUtc': end,
+          'occupiedStartUtc': start.toIso8601String(),
+          'occupiedEndUtc': end,
+        };
+        return fixture.response({
+          'date': day,
+          'timeZoneId': 'Asia/Ulaanbaatar',
+          'slots': [
+            {'startUtc': moved['startUtc'], 'endUtc': end},
+          ],
+        });
+      }
+      if (r.url.path.endsWith('/reschedule')) {
+        expect(r.method, 'POST');
+        expect(r.url.path, '/api/appointments/41/reschedule');
+        bodies.add(r.body);
+        if (bodies.length == 1) throw TimeoutException('Lost move response');
+        if (bodies.length == 2) return fixture.response({}, 429);
+        return fixture.response(moved);
+      }
+      if (r.url.path == '/api/appointments/me' && bodies.length >= 3) {
+        return fixture.response({
+          'page': 1,
+          'pageSize': 20,
+          'items': [
+            moved,
+            {...original, 'status': 'Cancelled'},
+          ],
+        });
+      }
+      return fixture.standard(r);
+    });
+    expect(find.text('Баталгаажсан захиалга'), findsOneWidget);
+    await tap(
+      tester,
+      find.widgetWithText(OutlinedButton, 'Захиалгын цаг шилжүүлэх'),
+    );
+    final slot = find.widgetWithText(OutlinedButton, '09:30');
+    await tester.scrollUntilVisible(slot, 180);
+    await tap(tester, slot);
+    expect(bodies, isEmpty);
+    final retry = find.widgetWithText(
+      FilledButton,
+      'Ижил хүсэлтээр дахин шалгах',
+    );
+    final screen = find.byType(RescheduleAppointmentScreen);
+    void expectPending(int attempts) {
+      expect(bodies, List.filled(attempts, bodies.first));
+      final draft = tester.widget<RescheduleAppointmentScreen>(screen).draft;
+      expect(draft.source.id, 41);
+      expect(draft.source.status, 'Confirmed');
+      expect(draft.selection!.startUtc, start);
+      expect(draft.uncertain, isTrue);
+      expect(draft.replacement, isNull);
+      expect(retry, findsOneWidget);
+      expect(find.text('Шинэ цаг баталгаажлаа.'), findsNothing);
+    }
+
+    await tap(
+      tester,
+      find.widgetWithText(FilledButton, 'Шинэ цаг баталгаажуулах'),
+    );
+    expectPending(1);
+    final payload = jsonDecode(bodies.single) as Map<String, dynamic>;
+    expect(payload['requestId'] as String, isNotEmpty);
+    expect(payload['startUtc'], start.toIso8601String());
+    await tap(tester, retry);
+    expectPending(2);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(screen, findsNothing);
+    expect(bodies, hasLength(2));
+    expect(find.text('Баталгаажсан захиалга'), findsOneWidget);
+    await tap(tester, find.text('Хүлээгдэж буй цаг шилжүүлэлтийг шалгах'));
+    expectPending(2);
+    await tap(tester, retry);
+    expect(bodies, List.filled(3, bodies.first));
+    expect(find.text('Шинэ цаг баталгаажлаа.'), findsOneWidget);
+    final result = tester.widget<RescheduleAppointmentScreen>(screen);
+    expect(result.draft.replacement!.id, 42);
+    expect(result.draft.replacement!.startUtc, start);
+    final items = result.flow.history!.items;
+    expect(items.map((a) => a.id), [42, 41]);
+    expect(items.map((a) => a.status), ['Confirmed', 'Cancelled']);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets('LIVE history can select and confirm a real API slot', (
     tester,
