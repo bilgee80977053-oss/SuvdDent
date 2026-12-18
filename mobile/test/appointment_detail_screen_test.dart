@@ -95,6 +95,55 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('late cancellation updates detail and history without repost', (
+    tester,
+  ) async {
+    var reads = 0, posts = 0;
+    final api = fixture.makeApi((request) {
+      if (request.url.path == '/api/appointments/41/cancel') {
+        posts++;
+        throw TimeoutException('lost response');
+      }
+      if (request.url.path == '/api/appointments/41') {
+        // Open detail, reconcile the timeout, then refresh detail.
+        reads++;
+        return fixture.response(reads < 3 ? fixture.appointmentJson : updated);
+      }
+      return functional(request);
+    }, apiSettings: settings);
+    await tester.pumpWidget(
+      MaterialApp(home: LivePatientFlow(settings: settings, api: api)),
+    );
+    Future<void> tap(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.pumpAndSettle();
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(find.text('Үргэлжлүүлэх'));
+    await tap(find.text('Эхлэх'));
+    final fields = find.byType(TextFormField);
+    await tester.enterText(fields.at(0), 'synthetic@example.invalid');
+    await tester.enterText(fields.at(1), 'synthetic-password');
+    await tap(find.widgetWithText(FilledButton, 'Нэвтрэх'));
+    await tap(find.byTooltip('Миний захиалгууд'));
+    await tap(find.text('Захиалгын дэлгэрэнгүй харах'));
+    await tap(find.widgetWithText(TextButton, 'Захиалга цуцлах'));
+    await tap(find.text('Тийм, цуцлах'));
+    expect(reads, 3);
+    expect(find.text('Цуцалсан захиалга'), findsOneWidget);
+    expect(find.text('Цуцлалтын төлөв шалгах'), findsNothing);
+    expect(find.textContaining('Цуцлалт баталгаажаагүй'), findsNothing);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Цуцалсан захиалга'), findsOneWidget);
+    expect(find.text('Цуцлахыг дахин оролдох'), findsNothing);
+    expect(find.textContaining('Цуцлалт баталгаажаагүй'), findsNothing);
+    expect(posts, 1);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('logout hides loaded detail and ignores a late reply', (
     tester,
   ) async {

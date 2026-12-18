@@ -300,6 +300,39 @@ void main() {
     },
   );
 
+  testWidgets('history refresh resolves only a server-confirmed cancellation', (
+    tester,
+  ) async {
+    var posts = 0;
+    var status = 'Confirmed';
+    await openHistory(tester, (r) {
+      if (r.url.path.endsWith('/cancel')) {
+        posts++;
+        return fixture.response({}, 500);
+      }
+      if (r.url.path == '/api/appointments/41') return fixture.response({}, 500);
+      if (r.url.path == '/api/appointments/me') return page(status: status);
+      return fixture.standard(r);
+    });
+    await press(tester, 'Захиалга цуцлах');
+    await press(tester, 'Тийм, цуцлах');
+    final refresh = find.widgetWithText(OutlinedButton, 'Хуудсыг шинэчлэх');
+    for (final next in ['Confirmed', 'Cancelled']) {
+      status = next;
+      await tester.ensureVisible(refresh);
+      await tester.pumpAndSettle();
+      await tester.tap(refresh);
+      await tester.pumpAndSettle();
+      final pending = status == 'Confirmed' ? findsOneWidget : findsNothing;
+      expect(find.text('Баталгаажсан захиалга'), pending);
+      expect(find.text('Төлөв шалгах'), pending);
+      expect(find.text('Цуцлахыг дахин оролдох'), pending);
+    }
+    expect(find.text('Цуцалсан захиалга'), findsOneWidget);
+    expect(posts, 1);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   test('confirmed cancellation survives failed history refresh', () async {
     var refresh = false;
     final flow = await controller((r) {
@@ -418,6 +451,8 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Таны захиалга амжилттай цуцлагдлаа.'), findsNothing);
+    expect(find.text('Баталгаажсан захиалга'), findsOneWidget);
+    expect(find.text('Захиалга цуцлах'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 }
