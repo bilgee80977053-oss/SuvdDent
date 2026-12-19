@@ -1389,7 +1389,11 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
         milliseconds: 380,
         distance: 10,
         child: ClinicalCalendarPicker(
-          selectedDate: DateTime.parse(flow.date),
+          currentDay: switch (flow.availability?.timeZoneId) {
+            final String zone => LiveLabels.local(DateTime.now(), zone),
+            null => DateTime.now(),
+          },
+          selectedDate: DateTime.parse('${flow.date}T00:00:00Z'),
           enabled: !flow.busy && !flow.uncertainBooking,
           onSelected: selectBookingDate,
         ),
