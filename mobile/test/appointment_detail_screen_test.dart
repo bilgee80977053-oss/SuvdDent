@@ -33,6 +33,68 @@ void main() {
     'status': 'Cancelled',
   };
 
+  testWidgets('functional history opens fresh private detail and returns', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    var reads = 0, writes = 0;
+    final api = fixture.makeApi((request) {
+      if (request.method != 'GET' && request.url.path != '/api/Auth/login') {
+        writes++;
+      }
+      if (request.url.path != '/api/appointments/41') {
+        return functional(request);
+      }
+      reads++;
+      expect(request.method, 'GET');
+      expect(request.headers['authorization'], 'Bearer synthetic-test-token');
+      expect(request.headers['cache-control'], 'no-store');
+      expect(request.followRedirects, isFalse);
+      return fixture.response(updated);
+    }, apiSettings: settings);
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: const TextScaler.linear(2)),
+          child: child!,
+        ),
+        home: LivePatientFlow(settings: settings, api: api),
+      ),
+    );
+    Future<void> tap(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.pumpAndSettle();
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(find.text('Үргэлжлүүлэх'));
+    await tap(find.text('Эхлэх'));
+    final fields = find.byType(TextFormField);
+    await tester.enterText(fields.at(0), 'synthetic@example.invalid');
+    await tester.enterText(fields.at(1), 'synthetic-password');
+    await tap(find.widgetWithText(FilledButton, 'Нэвтрэх'));
+    await tap(find.byTooltip('Миний захиалгууд'));
+    expect(reads, 0);
+    await tap(find.text('Захиалгын дэлгэрэнгүй харах'));
+    expect(reads, 1);
+    expect(find.byType(AppointmentDetailScreen), findsOneWidget);
+    expect(find.text('Шинэчилсэн тест үйлчилгээ'), findsOneWidget);
+    expect(find.text('Цуцалсан захиалга'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(AppointmentDetailScreen), findsNothing);
+    expect(find.byKey(const ValueKey('screen-title')), findsOneWidget);
+    expect(find.text('Захиалгын дэлгэрэнгүй харах'), findsOneWidget);
+    expect(writes, 0);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('fresh cancelled detail updates page two on return', (
     tester,
   ) async {
