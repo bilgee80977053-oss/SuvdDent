@@ -95,6 +95,98 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('fresh cancelled detail updates page two on return', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    var reads = 0, writes = 0;
+    final pages = <int>[];
+    final api = fixture.makeApi((request) {
+      if (request.method != 'GET' && request.url.path != '/api/Auth/login') {
+        writes++;
+      }
+      if (request.url.path == '/api/appointments/me') {
+        final page = int.parse(request.url.queryParameters['page']!);
+        pages.add(page);
+        if (page == 1) {
+          return fixture.response({
+            'page': 1,
+            'pageSize': 20,
+            'items': [
+              for (var day = 29; day >= 10; day--)
+                {
+                  ...fixture.appointmentJson,
+                  'id': 41 + day,
+                  'startUtc': '2030-01-${day}T01:00:00Z',
+                  'endUtc': '2030-01-${day}T01:30:00Z',
+                  'occupiedStartUtc': '2030-01-${day}T01:00:00Z',
+                  'occupiedEndUtc': '2030-01-${day}T01:30:00Z',
+                },
+            ],
+          });
+        }
+      }
+      if (request.url.path != '/api/appointments/41') {
+        return functional(request);
+      }
+      reads++;
+      expect(request.method, 'GET');
+      expect(request.headers['authorization'], 'Bearer synthetic-test-token');
+      expect(request.headers['cache-control'], 'no-store');
+      expect(request.followRedirects, isFalse);
+      return fixture.response(updated);
+    }, apiSettings: settings);
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: const TextScaler.linear(2)),
+          child: child!,
+        ),
+        home: LivePatientFlow(settings: settings, api: api),
+      ),
+    );
+    Future<void> tap(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.pumpAndSettle();
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(find.text('Үргэлжлүүлэх'));
+    await tap(find.text('Эхлэх'));
+    final fields = find.byType(TextFormField);
+    await tester.enterText(fields.at(0), 'synthetic@example.invalid');
+    await tester.enterText(fields.at(1), 'synthetic-password');
+    await tap(find.widgetWithText(FilledButton, 'Нэвтрэх'));
+    await tap(find.byTooltip('Миний захиалгууд'));
+    await tap(find.text('Дараагийн хуудас'));
+    expect(find.text('Хуудас 2'), findsOneWidget);
+    expect(find.text('Захиалга цуцлах'), findsOneWidget);
+    expect(reads, 0);
+    await tap(find.text('Захиалгын дэлгэрэнгүй харах'));
+    expect(reads, 1);
+    expect(find.byType(AppointmentDetailScreen), findsOneWidget);
+    expect(find.text('Шинэчилсэн тест үйлчилгээ'), findsOneWidget);
+    expect(find.text('Цуцалсан захиалга'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(AppointmentDetailScreen), findsNothing);
+    expect(find.byKey(const ValueKey('screen-title')), findsOneWidget);
+    expect(find.text('Захиалгын дэлгэрэнгүй харах'), findsOneWidget);
+    expect(find.text('Хуудас 2'), findsOneWidget);
+    expect(find.text('Цуцалсан захиалга'), findsOneWidget);
+    expect(find.text('Захиалга цуцлах'), findsNothing);
+    expect(find.text('Захиалгын цаг шилжүүлэх'), findsNothing);
+    expect(pages, [1, 2]);
+    expect(writes, 0);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('late cancellation updates detail and history without repost', (
     tester,
   ) async {
