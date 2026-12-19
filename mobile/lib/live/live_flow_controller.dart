@@ -696,10 +696,13 @@ class LiveFlowController extends ChangeNotifier {
   }
 
   bool resolveCancellationFromDetail(Appointment value) {
-    if (!_resolveCancellationRead(value)) return false;
+    if (value.status != 'Cancelled') return false;
+    // A fresh detail can supersede a confirmed row even without a local retry.
+    // Only a resolved retry should clear the detail screen's feedback.
+    final resolved = _resolveCancellationRead(value);
     _replaceAppointment(value);
     changed();
-    return true;
+    return resolved;
   }
 
   void _replaceAppointment(Appointment value) {
