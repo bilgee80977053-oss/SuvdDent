@@ -1,5 +1,5 @@
 name: Booking candidate acceptance
-run-name: Booking base b56fbf776cefdb78bedcdf3d993d838bbc1c42ec
+run-name: Booking base ad7d2bad2f71f7df59a71f9b3c0d4da2c80838e2
 
 on:
   pull_request:
@@ -17,12 +17,12 @@ jobs:
       github.event.repository.private == false &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.head_ref == 'feature/suvddent-ci-history-detail-review' &&
-      github.event.pull_request.base.sha == 'b56fbf776cefdb78bedcdf3d993d838bbc1c42ec' &&
+      github.event.pull_request.number == 98 &&
       github.base_ref == 'codex/p0-history-detail-cancelled'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
-      EXPECTED_SHA: b56fbf776cefdb78bedcdf3d993d838bbc1c42ec
+      EXPECTED_SHA: ad7d2bad2f71f7df59a71f9b3c0d4da2c80838e2
       FLUTTER_SUPPRESS_ANALYTICS: 'true'
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -265,6 +265,14 @@ jobs:
           flutter test --no-pub --reporter expanded --name '^fresh cancelled detail updates page two on return$' test/appointment_detail_screen_test.dart | tee "$RUNNER_TEMP/history-detail.log"
           awk 'NF {last=$0} END {exit !(last ~ /[[:space:]][+]1: All tests passed![[:space:]]*$/)}' "$RUNNER_TEMP/history-detail.log"
           echo "::notice::fresh cancelled detail updates page two on return passed=1 failed=0 skipped=0 (already in full suite)"
+      - name: Verify functional history opens fresh private detail and returns separately
+        working-directory: mobile
+        shell: bash
+        run: |
+          set -euo pipefail
+          flutter test --no-pub --reporter expanded --name '^functional history opens fresh private detail and returns$' test/appointment_detail_screen_test.dart | tee "$RUNNER_TEMP/private-detail.log"
+          awk 'NF {last=$0} END {exit !(last ~ /[[:space:]][+]1: All tests passed![[:space:]]*$/)}' "$RUNNER_TEMP/private-detail.log"
+          echo "::notice::functional history opens fresh private detail and returns passed=1 failed=0 skipped=0 (already in full suite)"
       - name: Verify Flutter with the loopback booking and clinician APIs (synthetic only)
         shell: bash
         run: |
