@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nexora_dental_mobile/app/clinical_widgets.dart';
 import 'package:nexora_dental_mobile/live/dental_api.dart';
@@ -28,6 +29,36 @@ void main() {
     await tester.tap(find.text('1'));
     expect(picked, DateTime.utc(2026, 1, 1));
     expect(calendarDate(picked!), '2026-01-01');
+  });
+
+  testWidgets('Tab skips yesterday and Enter selects clinic today', (
+    tester,
+  ) async {
+    final today = DateTime.utc(2026, 1, 6); // Tuesday, after one disabled cell.
+    final picks = <DateTime>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ClinicalCalendarPicker(
+            currentDay: today,
+            selectedDate: DateTime.utc(2026, 1, 7),
+            onSelected: picks.add,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final yesterday = find.text('5');
+    expect(Focus.of(tester.element(yesterday)).canRequestFocus, isFalse);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+    expect(Focus.of(tester.element(find.text('6'))).hasPrimaryFocus, isTrue);
+    expect(picks, isEmpty);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(picks, [today]);
   });
 
   test('Exact fixture placeholders preserve real doctor fields', () {
