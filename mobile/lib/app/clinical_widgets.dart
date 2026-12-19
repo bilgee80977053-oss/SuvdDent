@@ -424,11 +424,13 @@ class ClinicalChoiceCard extends StatelessWidget {
 class ClinicalCalendarPicker extends StatelessWidget {
   const ClinicalCalendarPicker({
     super.key,
+    required this.currentDay,
     required this.selectedDate,
     required this.onSelected,
     this.enabled = true,
   });
 
+  final DateTime currentDay;
   final DateTime selectedDate;
   final ValueChanged<DateTime> onSelected;
   final bool enabled;
@@ -437,11 +439,11 @@ class ClinicalCalendarPicker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
+    // Calendar fields only. Device DST must not shift adjacent grid cells.
+    final today = DateTime.utc(currentDay.year, currentDay.month, currentDay.day);
     final monday = today.subtract(Duration(days: today.weekday - 1));
     final last = today.add(const Duration(days: 30));
-    final selected = DateTime(
+    final selected = DateTime.utc(
       selectedDate.year,
       selectedDate.month,
       selectedDate.day,

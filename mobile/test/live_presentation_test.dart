@@ -1,10 +1,35 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nexora_dental_mobile/app/clinical_widgets.dart';
 import 'package:nexora_dental_mobile/live/dental_api.dart';
 import 'package:nexora_dental_mobile/live/live_presentation.dart';
 import 'package:nexora_dental_mobile/live/models.dart';
 
 void main() {
+  testWidgets('Inline booking starts on clinic today after clinic midnight', (
+    tester,
+  ) async {
+    final instant = DateTime.utc(2025, 12, 31, 16, 5);
+    final today = LiveLabels.local(instant, 'Asia/Ulaanbaatar');
+    DateTime? picked;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ClinicalCalendarPicker(
+            currentDay: today,
+            selectedDate: DateTime.utc(2026, 1, 1),
+            onSelected: (day) => picked = day,
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('31'));
+    expect(picked, isNull);
+    await tester.tap(find.text('1'));
+    expect(picked, DateTime.utc(2026, 1, 1));
+    expect(calendarDate(picked!), '2026-01-01');
+  });
+
   test('Exact fixture placeholders preserve real doctor fields', () {
     BookingDoctor doctor(String n, String s) => BookingDoctor.fromJson({
       'id': 1,
