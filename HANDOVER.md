@@ -1,5 +1,16 @@
 # Autonomous development handover
 
+## Booking RC after #111
+
+[Run 50660804498, job 156322907488](https://github.com/bilgee80977053-oss/SuvdDent/actions/runs/50660804498/job/156322907488) verified #111 at `ed15d950642bb854cb64895cbbc753f5300c6e6b`.
+Backend had 788 passes, 0 failures and 6 opt-in skips. Flutter had 310 passes, 0 failures and 0 skips.
+All four synthetic loopback checks and the Flutter Web release build passed.
+
+The history and detail GET schemas and catalog retry changes on top of #111 await validation.
+Separate operator approvals remain pending for disposable PostgreSQL checks on #97
+(`ad7d2bad2f71f7df59a71f9b3c0d4da2c80838e2`) and browser E2E on #99
+(`61570a30db1221767422eebb765b09590aef6d34`).
+
 ## P0 patient estimate GET (WIP)
 
 Draft #72 at `993ae98d4fc085ebab02343e28af545338521865` is the base. Separate workflow review run [50011037495](https://github.com/bilgee80977053-oss/SuvdDent/actions/runs/50011037495) passed for that base, not this WIP.

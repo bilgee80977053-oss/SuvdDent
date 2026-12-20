@@ -1,5 +1,16 @@
 # Development checkpoint
 
+## Booking RC after #111
+
+[Run 50660804498, job 156322907488](https://github.com/bilgee80977053-oss/SuvdDent/actions/runs/50660804498/job/156322907488) verified #111 at `ed15d950642bb854cb64895cbbc753f5300c6e6b`.
+Backend had 788 passes, 0 failures and 6 opt-in skips. Flutter had 310 passes, 0 failures and 0 skips.
+All four synthetic loopback checks and the Flutter Web release build passed.
+
+The history and detail GET schemas and catalog retry changes on top of #111 await validation.
+Separate operator approvals remain pending for disposable PostgreSQL checks on #97
+(`ad7d2bad2f71f7df59a71f9b3c0d4da2c80838e2`) and browser E2E on #99
+(`61570a30db1221767422eebb765b09590aef6d34`).
+
 ## P0 booking handoff and addenda discovery (WIP)
 
 Draft #78 at `ce3991f0e97bffac8058cac5c03f206d86f5b90e` is the base verified by run 50017200553.
