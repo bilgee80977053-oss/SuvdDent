@@ -147,7 +147,9 @@ class DentalApi {
           );
         }
         // Only known domain messages may be shown; never expose framework/HTML/stack traces.
-        var message = messageFor(response.statusCode);
+        var message = path == '/api/appointments/me' && response.statusCode == 503
+            ? 'Захиалгын жагсаалтыг ачаалж чадсангүй. Түр хүлээгээд дахин оролдоно уу.'
+            : messageFor(response.statusCode);
         try {
           final j = jsonDecode(utf8.decode(response.bodyBytes));
           final candidate = j is Map ? (j['error'] ?? j['message']) : null;

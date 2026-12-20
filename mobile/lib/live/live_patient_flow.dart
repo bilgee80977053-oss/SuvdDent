@@ -1611,6 +1611,8 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
 
   void loadHistoryPage(int page) {
     if (reviewBookingId != null) setState(() => reviewBookingId = null);
+    // Page controls sit below the list, but loading and errors are above it.
+    if (historyScroll.hasClients) historyScroll.jumpTo(0);
     flow.loadAppointments(page);
   }
 
