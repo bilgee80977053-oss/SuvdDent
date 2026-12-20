@@ -7,6 +7,7 @@ namespace DentalApi.Contracts;
 public record CreateAppointmentRequest(int DoctorProfileId, int ServiceId,
     [Required] string StartUtc, Guid RequestId);
 public record RescheduleAppointmentRequest([Required] string StartUtc, Guid RequestId);
+public sealed record AppointmentConflictResponse([property: Required, JsonPropertyName("message")] string Message);
 public record AppointmentResponse(int Id, int DoctorProfileId, int ServiceId,
     DateTimeOffset StartUtc, DateTimeOffset EndUtc, DateTimeOffset OccupiedStartUtc,
     DateTimeOffset OccupiedEndUtc, string ClinicTimeZoneId, string Status, DateTimeOffset CreatedAtUtc);
