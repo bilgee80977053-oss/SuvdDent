@@ -1016,14 +1016,17 @@ void main() {
       );
     },
   );
-  testWidgets(
-    'LIVE logout after booking timeout starts a clean session without replay',
-    (tester) async {
+  for (final expired in [false, true]) {
+    final description = expired
+        ? 'LIVE booking 401 returns to sign-in without replay or old selection'
+        : 'LIVE logout after booking timeout starts a clean session without replay';
+    testWidgets(description, (tester) async {
       var posts = 0, logins = 0;
       final api = makeApi((r) {
         if (r.url.path == '/api/Auth/login') logins++;
         if (r.method == 'POST' && r.url.path == '/api/appointments') {
           posts++;
+          if (expired) return response({}, 401);
           throw TimeoutException('synthetic');
         }
         return standard(r);
@@ -1049,8 +1052,12 @@ void main() {
 
       const retry = 'Ижил хүсэлтээр дахин оролдох';
       const confirm = 'Захиалга баталгаажуулах';
-      Future<void> signInAndOpenSlots() async {
+      Future<void> signInAndOpenSlots({bool afterExpiry = false}) async {
         await press('Цаг сонгох');
+        if (afterExpiry) {
+          expect(find.text(DentalApi.messageFor(401)), findsOneWidget);
+          expect(posts, 1);
+        }
         await tester.enterText(
           find.byType(TextFormField).at(0),
           'synthetic@example.invalid',
@@ -1082,16 +1089,24 @@ void main() {
       await press('Захиалгыг хянах');
       await press(confirm);
       expect(posts, 1);
-      expect(find.text(retry), findsOneWidget);
-      expect(find.text(confirm), findsNothing);
-      final logout = find.widgetWithIcon(IconButton, Icons.logout);
-      expect(tester.widget<IconButton>(logout).onPressed, isNotNull);
-      await tester.tap(logout);
-      await tester.pumpAndSettle();
+      if (expired) {
+        expect(api.authenticated, isFalse);
+        expect(logins, 1);
+        expect(find.text(confirm), findsNothing);
+        expect(find.byIcon(Icons.logout), findsNothing);
+        expect(find.widgetWithText(FilledButton, 'Цаг сонгох'), findsOneWidget);
+      } else {
+        expect(find.text(retry), findsOneWidget);
+        expect(find.text(confirm), findsNothing);
+        final logout = find.widgetWithIcon(IconButton, Icons.logout);
+        expect(tester.widget<IconButton>(logout).onPressed, isNotNull);
+        await tester.tap(logout);
+        await tester.pumpAndSettle();
+      }
       expect(find.text(retry), findsNothing);
       expect(find.byType(BookingTimeSummary), findsNothing);
 
-      await signInAndOpenSlots();
+      await signInAndOpenSlots(afterExpiry: expired);
       expect(logins, 2);
       await tap(find.text('09:00'));
       await press('Захиалгыг хянах');
@@ -1100,8 +1115,8 @@ void main() {
       expect(posts, 1);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
-    },
-  );
+    });
+  }
 
   for (final (functional, throttledRetry, description) in [
     (
