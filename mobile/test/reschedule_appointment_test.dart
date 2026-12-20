@@ -469,6 +469,89 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('confirmed move recovers history after 503 without resubmitting', (
+    tester,
+  ) async {
+    var reads = 0, posts = 0;
+    late Map<String, dynamic> moved;
+    await openHistory(tester, (r) {
+      if (r.url.path.endsWith('/reschedule-slots')) {
+        final day = r.url.queryParameters['date']!;
+        return fixture.response({
+          'date': day,
+          'timeZoneId': 'Asia/Ulaanbaatar',
+          'slots': [
+            {'startUtc': '${day}T01:30:00Z', 'endUtc': '${day}T02:00:00Z'},
+          ],
+        });
+      }
+      if (r.url.path.endsWith('/reschedule')) {
+        expect(r.method, 'POST');
+        posts++;
+        final start = DateTime.parse(jsonDecode(r.body)['startUtc'] as String);
+        final end = start.add(const Duration(minutes: 30)).toIso8601String();
+        moved = {
+          ...replacement,
+          'startUtc': start.toIso8601String(),
+          'endUtc': end,
+          'occupiedStartUtc': start.toIso8601String(),
+          'occupiedEndUtc': end,
+        };
+        return fixture.response(moved);
+      }
+      if (r.url.path == '/api/appointments/me') {
+        expect(r.method, 'GET');
+        reads++;
+        if (reads == 2) return fixture.response({}, 503);
+        if (reads == 3) {
+          return fixture.response({
+            'page': 1,
+            'pageSize': 20,
+            'items': [
+              moved,
+              {...original, 'status': 'Cancelled'},
+            ],
+          });
+        }
+      }
+      return fixture.standard(r);
+    });
+
+    await tap(
+      tester,
+      find.widgetWithText(OutlinedButton, 'Захиалгын цаг шилжүүлэх'),
+    );
+    final slot = find.widgetWithText(OutlinedButton, '09:30');
+    await tester.scrollUntilVisible(slot, 180);
+    await tap(tester, slot);
+    await tap(
+      tester,
+      find.widgetWithText(FilledButton, 'Шинэ цаг баталгаажуулах'),
+    );
+    expect(posts, 1);
+    expect(reads, 2);
+    expect(find.text('Шинэ цаг баталгаажлаа.'), findsOneWidget);
+    expect(find.text('Захиалгын дугаар: №42'), findsOneWidget);
+    expect(find.text('Ижил хүсэлтээр дахин шалгах'), findsNothing);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    final warning = find.textContaining('Захиалгын жагсаалтыг дахин шинэчилнэ үү.');
+    expect(warning, findsOneWidget);
+    expect(find.text('Захиалгын дугаар: №41'), findsNothing);
+    expect(find.text('Хүлээгдэж буй цаг шилжүүлэлтийг шалгах'), findsNothing);
+    expect(reads, 2);
+    await tap(tester, find.widgetWithText(OutlinedButton, 'Хуудсыг шинэчлэх'));
+    expect(reads, 3);
+    expect(posts, 1);
+    expect(warning, findsNothing);
+    expect(find.text('Захиалгын дугаар: №42'), findsOneWidget);
+    expect(find.text('Баталгаажсан захиалга'), findsOneWidget);
+    expect(find.text('Цуцалсан захиалга'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('LIVE history can select and confirm a real API slot', (
     tester,
   ) async {
