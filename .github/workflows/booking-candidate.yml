@@ -1,0 +1,87 @@
+name: Patient session expiry Flutter verification
+run-name: Booking base 764a298217b966f9b753d2c1e05e35cdb9dbd4bb
+
+on:
+  pull_request:
+    branches: [test/booking-session-expiry-105]
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  booking:
+    # This stacked PR supplies the workflow. Test only the reviewed #107 base.
+    if: >-
+      github.repository == 'bilgee80977053-oss/SuvdDent' &&
+      github.event.repository.private == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'ci/booking-session-expiry-107' &&
+      github.event.pull_request.base.sha == '764a298217b966f9b753d2c1e05e35cdb9dbd4bb' &&
+      github.base_ref == 'test/booking-session-expiry-105'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      EXPECTED_SHA: 764a298217b966f9b753d2c1e05e35cdb9dbd4bb
+      FLUTTER_SUPPRESS_ANALYTICS: 'true'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 3
+          persist-credentials: false
+      # The event base SHA can be stale. Check both actual PR parents before running any candidate code.
+      - name: Require exact session expiry base and workflow head, then detach at reviewed base
+        shell: bash
+        env:
+          REVIEW_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git show -s --format=%P HEAD)" = "$EXPECTED_SHA $REVIEW_HEAD"
+          test "$(git show -s --format=%P "$REVIEW_HEAD")" = "$EXPECTED_SHA"
+          test "$(git show -s --format=%P "$EXPECTED_SHA")" = "50347d42a06b75a340365c6c13eda0cb88777974"
+          test "$(git diff --name-only "$EXPECTED_SHA" "$REVIEW_HEAD")" = ".github/workflows/booking-candidate.yml"
+          if [[ -v NEXORA_PG_TEST_CONNECTION || -v PGPASSWORD ]]; then
+            exit 1
+          fi
+          git checkout --detach "$EXPECTED_SHA"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+      - name: Verify exact candidate and install pinned Flutter
+        shell: bash
+        env:
+          FLUTTER_REVISION: abaf9c523780a608bd46686fd5e53740a07077f8
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          sdk="$RUNNER_TEMP/flutter-sdk"
+          git init "$sdk"
+          git -C "$sdk" remote add origin https://github.com/flutter/flutter.git
+          git -C "$sdk" fetch --depth=1 origin refs/tags/3.47.7:refs/tags/3.47.7
+          git -C "$sdk" checkout --detach "$FLUTTER_REVISION"
+          test "$(git -C "$sdk" rev-parse 'refs/tags/3.47.7^{commit}')" = "$FLUTTER_REVISION"
+          echo "$sdk/bin" >> "$GITHUB_PATH"
+      - id: analysis
+        name: Analyze Flutter with locked dependencies
+        working-directory: mobile
+        shell: bash
+        run: |
+          set -euo pipefail
+          flutter pub get --enforce-lockfile
+          flutter analyze --no-pub
+      - name: Verify LIVE booking 401 returns to sign-in without replay or old selection separately
+        working-directory: mobile
+        shell: bash
+        run: |
+          set -euo pipefail
+          flutter test --no-pub --reporter expanded --name '^LIVE booking 401 returns to sign-in without replay or old selection$' test/live_api_test.dart | tee "$RUNNER_TEMP/expiry.log"
+          awk 'NF {last=$0} END {exit !(last ~ /[[:space:]][+]1: All tests passed![[:space:]]*$/)}' "$RUNNER_TEMP/expiry.log"
+          echo "::notice::LIVE booking 401 returns to sign-in without replay or old selection passed=1 failed=0 skipped=0 (already in full suite)"
+      - name: Run full Flutter regression including the focused case
+        if: success() || (failure() && steps.analysis.outcome == 'success')
+        working-directory: mobile
+        shell: bash
+        run: |
+          set -euo pipefail
+          flutter test --no-pub --reporter expanded | tee "$RUNNER_TEMP/full.log"
+          awk 'NF {last=$0} END {exit !(last ~ /[[:space:]][+]308: All tests passed![[:space:]]*$/)}' "$RUNNER_TEMP/full.log"
+          echo "::notice::Flutter full suite passed=308 failed=0 skipped=0"
