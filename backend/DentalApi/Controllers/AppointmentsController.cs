@@ -26,6 +26,7 @@ public sealed class AppointmentsController(AppointmentService appointments) : Co
         Respond(await appointments.Slots(ClinicId, UserId, doctorProfileId, serviceId, date));
 
     [HttpPost, BookingValidationMessage]
+    [ProducesResponseType<AppointmentConflictResponse>(StatusCodes.Status409Conflict)]
     [ProducesResponseType<AppointmentResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<AppointmentResponse>(StatusCodes.Status201Created)]
     public async Task<IActionResult> Create(CreateAppointmentRequest request)
@@ -41,11 +42,13 @@ public sealed class AppointmentsController(AppointmentService appointments) : Co
         Respond(await appointments.RescheduleSlots(ClinicId, UserId, id, date));
 
     [HttpPost("{id:int}/reschedule"), BookingValidationMessage]
+    [ProducesResponseType<AppointmentConflictResponse>(StatusCodes.Status409Conflict)]
     [ProducesResponseType<AppointmentResponse>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Reschedule(int id, RescheduleAppointmentRequest request) =>
         Respond(await appointments.Reschedule(ClinicId, UserId, id, request));
 
     [HttpPost("{id:int}/cancel")]
+    [ProducesResponseType<AppointmentConflictResponse>(StatusCodes.Status409Conflict)]
     [ProducesResponseType<AppointmentResponse>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Cancel(int id) =>
         Respond(await appointments.Cancel(ClinicId, UserId, id));

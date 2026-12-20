@@ -93,6 +93,42 @@ public sealed class AppointmentApiTests
         }
     }
 
+    [Fact]
+    public async Task Booking_mutations_publish_and_return_conflict_messages()
+    {
+        using var app = await App();
+        using var scope = app.Services.CreateScope();
+        var document = scope.ServiceProvider.GetRequiredService<ISwaggerProvider>().GetSwagger("v1");
+        foreach (var path in new[] { Url, $"{Url}/{{id}}/reschedule", $"{Url}/{{id}}/cancel" })
+        {
+            var conflict = document.Paths[path].Operations![HttpMethod.Post].Responses!["409"];
+            var schema = Assert.IsType<OpenApiSchemaReference>(conflict.Content!["application/json"].Schema);
+            Assert.Equal(nameof(AppointmentConflictResponse), schema.Reference.Id);
+        }
+        var shape = document.Components!.Schemas![nameof(AppointmentConflictResponse)];
+        Assert.Contains("message", shape.Required!);
+        Assert.Equal(JsonSchemaType.String, shape.Properties!["message"].Type);
+
+        using var client = await app.AsAsync(11);
+        var request = Request();
+        var booked = await Book(client, request);
+        await AssertConflict(await client.PostAsJsonAsync(Url, request with { StartUtc = "2026-11-02T10:00:00+08:00" }));
+        await AssertConflict(await client.PostAsJsonAsync(MoveUrl(booked.Id), MoveRequest(booked.StartUtc)));
+        app.Time.Now = booked.StartUtc;
+        await AssertConflict(await client.PostAsync($"{Url}/{booked.Id}/cancel", null));
+
+        static async Task AssertConflict(HttpResponseMessage response)
+        {
+            using (response)
+            {
+                Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+                Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
+                var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+                Assert.False(string.IsNullOrWhiteSpace(body.GetProperty("message").GetString()));
+            }
+        }
+    }
+
     private static async Task Mutate(Factory app, Func<AppDbContext, Task> action)
     {
         using var scope = app.Services.CreateScope();
