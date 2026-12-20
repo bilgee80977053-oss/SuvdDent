@@ -54,11 +54,13 @@ public sealed class AppointmentsController(AppointmentService appointments) : Co
         Respond(await appointments.Cancel(ClinicId, UserId, id));
 
     [HttpGet("me")]
+    [ProducesResponseType<AppointmentHistoryPage>(StatusCodes.Status200OK)]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<IActionResult> Mine([FromQuery] int page = 1, [FromQuery] int pageSize = 20) =>
         Respond(await appointments.Read(ClinicId, UserId, null, page, pageSize));
 
     [HttpGet("{id:int}")]
+    [ProducesResponseType<AppointmentHistoryResponse>(StatusCodes.Status200OK)]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<IActionResult> Get(int id) => Respond(await appointments.Read(ClinicId, UserId, id));
 }

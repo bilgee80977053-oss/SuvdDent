@@ -1371,7 +1371,25 @@ public sealed class AppointmentApiTests
             await db.SaveChangesAsync();
         });
 
-        var page = await owner.GetFromJsonAsync<JsonElement>($"{Url}/me?page=1&pageSize=10");
+        using var scope = app.Services.CreateScope();
+        var document = scope.ServiceProvider.GetRequiredService<ISwaggerProvider>().GetSwagger("v1");
+        OpenApiSchemaReference ReadSchema(string path)
+        {
+            var ok = document.Paths[path].Operations![HttpMethod.Get].Responses!["200"];
+            return Assert.IsType<OpenApiSchemaReference>(ok.Content!["application/json"].Schema);
+        }
+
+        Assert.Equal(nameof(AppointmentHistoryPage), ReadSchema($"{Url}/me").Reference.Id);
+        var pageSchema = document.Components!.Schemas![nameof(AppointmentHistoryPage)];
+        var item = Assert.IsType<OpenApiSchemaReference>(pageSchema.Properties!["items"].Items);
+        Assert.Equal(nameof(AppointmentHistoryResponse), item.Reference.Id);
+        Assert.Equal(item.Reference.Id, ReadSchema($"{Url}/{{id}}").Reference.Id);
+
+        using var history = await owner.GetAsync($"{Url}/me?page=1&pageSize=10");
+        Assert.Equal(HttpStatusCode.OK, history.StatusCode);
+        var page = await history.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(1, page.GetProperty("page").GetInt32());
+        Assert.Equal(10, page.GetProperty("pageSize").GetInt32());
         var items = page.GetProperty("items").EnumerateArray().ToArray();
         Assert.Equal(2, items.Length);
         Assert.All(items, row =>
@@ -1381,6 +1399,7 @@ public sealed class AppointmentApiTests
             Assert.Equal("Cancelled", row.GetProperty("status").GetString());
         });
         using var detail = await owner.GetAsync($"{Url}/{booked.Id}");
+        Assert.Equal(HttpStatusCode.OK, detail.StatusCode);
         var payload = await detail.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("Synthetic user 13", payload.GetProperty("doctorName").GetString());
         Assert.Equal("Synthetic treatment", payload.GetProperty("serviceName").GetString());
