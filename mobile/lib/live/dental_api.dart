@@ -106,6 +106,7 @@ class DentalApi {
     bool registrationResponse = false,
     Set<int> statuses = const {200},
   }) async {
+    final signingIn = path == '/api/Auth/login' || path == '/api/Auth/me';
     if (auth && _token == null) throw ApiFailure(messageFor(401), 401);
     final generation = _generation;
     try {
@@ -136,6 +137,15 @@ class DentalApi {
           clearSession();
           onUnauthorized?.call();
         }
+        if (signingIn && response.statusCode == 429) {
+          throw ApiFailure(messageFor(429), 429);
+        }
+        if (signingIn && response.statusCode == 503) {
+          throw const ApiFailure(
+            'Нэвтрэх үйлчилгээ түр ажиллахгүй байна. Түр хүлээгээд дахин оролдоно уу.',
+            503,
+          );
+        }
         // Only known domain messages may be shown; never expose framework/HTML/stack traces.
         var message = messageFor(response.statusCode);
         try {
@@ -158,10 +168,20 @@ class DentalApi {
     } on ApiFailure {
       rethrow;
     } on TimeoutException {
+      if (signingIn) {
+        throw const ApiFailure(
+          'Холболтын хугацаа дууслаа. Интернэт холболтоо шалгаад дахин оролдоно уу.',
+        );
+      }
       throw const ApiFailure(
         'Холболтын хугацаа дууслаа. Дахин оролдоно уу. Захиалгын хүсэлтийн дугаар хэвээр үлдэнэ.',
       );
     } on http.ClientException {
+      if (signingIn) {
+        throw const ApiFailure(
+          'Сервертэй холбогдож чадсангүй. Интернэт холболтоо шалгаад дахин оролдоно уу.',
+        );
+      }
       throw const ApiFailure(
         'Сервертэй холбогдож чадсангүй. Интернэт, серверийн хаяг болон CORS тохиргоог шалгана уу.',
       );
