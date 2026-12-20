@@ -18,7 +18,9 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.OpenApi;
 using Npgsql;
+using Swashbuckle.AspNetCore.Swagger;
 using Xunit;
 
 namespace DentalApi.IntegrationTests;
@@ -67,6 +69,30 @@ public sealed class AppointmentApiTests
             });
         }
     }
+    [Fact]
+    public void Booking_mutations_publish_the_success_statuses_and_appointment_json_schema()
+    {
+        using var app = new Factory();
+        using var scope = app.Services.CreateScope();
+        var document = scope.ServiceProvider.GetRequiredService<ISwaggerProvider>().GetSwagger("v1");
+
+        AssertSuccess(Url, "200", "201");
+        AssertSuccess($"{Url}/{{id}}/reschedule", "200");
+        AssertSuccess($"{Url}/{{id}}/cancel", "200");
+
+        void AssertSuccess(string path, params string[] expected)
+        {
+            var responses = document.Paths[path].Operations![HttpMethod.Post].Responses!;
+            Assert.Equal(expected, responses.Keys.Where(code => code.StartsWith('2')).Order());
+            foreach (var code in expected)
+            {
+                var schema = responses[code].Content!["application/json"].Schema;
+                var reference = Assert.IsType<OpenApiSchemaReference>(schema);
+                Assert.Equal(nameof(AppointmentResponse), reference.Reference.Id);
+            }
+        }
+    }
+
     private static async Task Mutate(Factory app, Func<AppDbContext, Task> action)
     {
         using var scope = app.Services.CreateScope();
