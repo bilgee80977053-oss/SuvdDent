@@ -900,6 +900,76 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+  for (final (failure, message) in const [
+    (
+      'offline',
+      'Сервертэй холбогдож чадсангүй. Интернэт холболтоо шалгаад дахин оролдоно уу.',
+    ),
+    (
+      'timeout',
+      'Холболтын хугацаа дууслаа. Интернэт холболтоо шалгаад дахин оролдоно уу.',
+    ),
+    ('429', 'Хэт олон хүсэлт илгээсэн байна. Түр хүлээгээд дахин оролдоно уу.'),
+    (
+      '503',
+      'Нэвтрэх үйлчилгээ түр ажиллахгүй байна. Түр хүлээгээд дахин оролдоно уу.',
+    ),
+  ]) {
+    testWidgets('LIVE login retries only on user action after $failure', (
+      tester,
+    ) async {
+      const loginPath = '/api/Auth/login';
+      final paths = <String>[];
+      final first = Completer<http.Response>();
+      final api = makeApi((request) {
+        paths.add(request.url.path);
+        if (paths.length == 1) return first.future;
+        return standard(request);
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          home: LivePatientFlow(settings: settings, api: api),
+        ),
+      );
+      await tester.tap(find.text('Цаг сонгох'));
+      await tester.pumpAndSettle();
+      final fields = find.byType(TextFormField);
+      final login = find.widgetWithText(FilledButton, 'Нэвтрэх');
+
+      Future<void> submit() async {
+        await tester.enterText(fields.first, 'synthetic@example.invalid');
+        await tester.enterText(fields.last, 'synthetic-password');
+        await tester.ensureVisible(login);
+        await tester.tap(login);
+      }
+
+      await submit();
+      await tester.tap(login);
+      await tester.pump();
+      expect(paths, [loginPath]);
+      if (failure == 'offline') {
+        first.completeError(http.ClientException('synthetic'));
+      } else if (failure == 'timeout') {
+        first.completeError(TimeoutException('synthetic'));
+      } else {
+        first.complete(response({'error': 'Түр алдаа'}, int.parse(failure)));
+      }
+      await tester.pumpAndSettle();
+      expect(find.text(message), findsOneWidget);
+      expect(find.text('Миний профайлыг авах'), findsNothing);
+      expect(tester.widget<TextFormField>(fields.last).controller!.text, isEmpty);
+      expect(paths, [loginPath]);
+
+      await submit();
+      await tester.pumpAndSettle();
+      expect(paths, [loginPath, loginPath, '/api/Auth/me']);
+      expect(find.text(message), findsNothing);
+      expect(find.text('Миний профайлыг авах'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
   test(
     'A second login clears previous patient selections before any response',
     () async {
