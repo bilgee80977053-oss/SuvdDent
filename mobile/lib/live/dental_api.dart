@@ -107,6 +107,9 @@ class DentalApi {
     Set<int> statuses = const {200},
   }) async {
     final signingIn = path == '/api/Auth/login' || path == '/api/Auth/me';
+    final catalogRead = method == 'GET' &&
+        (path == '/api/appointments/services' ||
+            path == '/api/appointments/doctors');
     if (auth && _token == null) throw ApiFailure(messageFor(401), 401);
     final generation = _generation;
     try {
@@ -150,6 +153,11 @@ class DentalApi {
         var message = path == '/api/appointments/me' && response.statusCode == 503
             ? 'Захиалгын жагсаалтыг ачаалж чадсангүй. Түр хүлээгээд дахин оролдоно уу.'
             : messageFor(response.statusCode);
+        if (catalogRead && response.statusCode == 503) {
+          message = path == '/api/appointments/doctors'
+              ? 'Эмчийн жагсаалтыг ачаалж чадсангүй. Түр хүлээгээд дахин оролдоно уу.'
+              : 'Үйлчилгээний жагсаалтыг ачаалж чадсангүй. Түр хүлээгээд дахин оролдоно уу.';
+        }
         try {
           final j = jsonDecode(utf8.decode(response.bodyBytes));
           final candidate = j is Map ? (j['error'] ?? j['message']) : null;
@@ -179,7 +187,7 @@ class DentalApi {
         'Холболтын хугацаа дууслаа. Дахин оролдоно уу. Захиалгын хүсэлтийн дугаар хэвээр үлдэнэ.',
       );
     } on http.ClientException {
-      if (signingIn) {
+      if (signingIn || catalogRead) {
         throw const ApiFailure(
           'Сервертэй холбогдож чадсангүй. Интернэт холболтоо шалгаад дахин оролдоно уу.',
         );
