@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nexora_dental_mobile/app/app_theme.dart';
 import 'package:nexora_dental_mobile/app/nexora_app.dart';
+import 'package:nexora_dental_mobile/live/dental_api.dart' show calendarDate;
 import 'package:nexora_dental_mobile/live/live_patient_flow.dart';
 import 'package:nexora_dental_mobile/live/live_presentation.dart';
 import 'package:nexora_dental_mobile/live/models.dart';
 
+import 'cancellation_test.dart' show openHistory;
 import 'live_api_test.dart' as fixtures;
 
 Future<void> press(WidgetTester tester, String label) async {
@@ -141,6 +143,64 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'History shows a failed previous page and keeps page two until retry',
+    (tester) async {
+      Json appointment(int day) {
+        final date = calendarDate(DateTime.utc(2030, 1, day));
+        return {
+          ...fixtures.appointmentJson,
+          'id': 40 + day,
+          'startUtc': '${date}T01:00:00Z',
+          'endUtc': '${date}T01:30:00Z',
+          'occupiedStartUtc': '${date}T01:00:00Z',
+          'occupiedEndUtc': '${date}T01:30:00Z',
+        };
+      }
+
+      final pages = <int>[];
+      var writes = 0;
+      await openHistory(tester, (request) {
+        if (request.method != 'GET' && request.url.path != '/api/Auth/login') {
+          writes++;
+        }
+        if (request.url.path != '/api/appointments/me') {
+          return fixtures.standard(request);
+        }
+        final page = int.parse(request.url.queryParameters['page']!);
+        pages.add(page);
+        if (pages.length == 3) return fixtures.response({}, 503);
+        return fixtures.response({
+          'page': page,
+          'pageSize': 20,
+          'items': page == 1
+              ? List.generate(20, (index) => appointment(22 - index))
+              : [appointment(2), appointment(1)],
+        });
+      });
+
+      await press(tester, 'Дараагийн хуудас');
+      expect(find.text('Хуудас 2').hitTestable(), findsOneWidget);
+      await press(tester, 'Өмнөх хуудас');
+      final error = find.textContaining('Захиалгын жагсаалтыг ачаалж чадсангүй');
+      expect(error.hitTestable(), findsOneWidget);
+      expect(find.text('Хуудас 2'), findsOneWidget);
+      expect(find.text('Захиалгын дугаар: №42'), findsOneWidget);
+      expect(find.text('Энэ хуудсанд захиалга алга.'), findsNothing);
+      expect(pages, [1, 2, 1]);
+
+      await press(tester, 'Өмнөх хуудас');
+      expect(pages, [1, 2, 1, 1]);
+      expect(writes, 0);
+      expect(error, findsNothing);
+      expect(find.text('Хуудас 1').hitTestable(), findsOneWidget);
+      expect(find.text('Захиалгын дугаар: №62'), findsOneWidget);
+      expect(find.text('Захиалгын дугаар: №42'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 
   testWidgets(
     'History pagination keeps server page size and requests next/previous pages',
