@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:nexora_dental_mobile/app/app_theme.dart';
 import 'package:nexora_dental_mobile/app/nexora_app.dart';
-import 'package:nexora_dental_mobile/live/dental_api.dart' show calendarDate;
+import 'package:nexora_dental_mobile/live/dental_api.dart' show DentalApi, calendarDate;
 import 'package:nexora_dental_mobile/live/live_patient_flow.dart';
 import 'package:nexora_dental_mobile/live/live_presentation.dart';
 import 'package:nexora_dental_mobile/live/models.dart';
@@ -18,13 +19,13 @@ Future<void> press(WidgetTester tester, String label) async {
   await tester.pumpAndSettle();
 }
 
-Future<void> login(WidgetTester tester) async {
+Future<void> login(WidgetTester tester, {DentalApi? api}) async {
   await tester.pumpWidget(
     MaterialApp(
       theme: AppTheme.light,
       home: LivePatientFlow(
         settings: fixtures.settings,
-        api: fixtures.makeApi(fixtures.standard),
+        api: api ?? fixtures.makeApi(fixtures.standard),
       ),
     ),
   );
@@ -143,6 +144,59 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'Catalog retries keep the chosen service after offline and doctor 503',
+    (tester) async {
+      var serviceReads = 0, writes = 0;
+      final doctorQueries = <String?>[];
+      final api = fixtures.makeApi((request) {
+        if (request.method != 'GET' && request.url.path != '/api/Auth/login') {
+          writes++;
+        }
+        if (request.url.path == '/api/appointments/services') {
+          serviceReads++;
+          if (serviceReads == 1) throw http.ClientException('synthetic');
+        }
+        if (request.url.path == '/api/appointments/doctors') {
+          doctorQueries.add(request.url.queryParameters['serviceId']);
+          if (doctorQueries.length == 1) return fixtures.response({}, 503);
+        }
+        return fixtures.standard(request);
+      });
+      await login(tester, api: api);
+      await press(tester, 'Миний профайлыг авах');
+      await press(tester, 'Үйлчилгээ авах');
+      expect(serviceReads, 1);
+      expect(doctorQueries, isEmpty);
+      expect(find.textContaining('Интернэт холболтоо шалгаад'), findsOneWidget);
+      expect(find.textContaining('CORS'), findsNothing);
+
+      await press(tester, 'Үйлчилгээ авах');
+      expect(serviceReads, 2);
+      expect(find.textContaining('Интернэт холболтоо шалгаад'), findsNothing);
+      await tester.tap(find.text('Тест үйлчилгээ'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Энэ үйлчилгээгээр цаг захиалах'));
+      await tester.pumpAndSettle();
+      final selected = find.text('Сонгосон үйлчилгээ: Тест үйлчилгээ');
+      final error = find.textContaining('Эмчийн жагсаалтыг ачаалж чадсангүй');
+      expect(selected, findsOneWidget);
+      expect(error, findsOneWidget);
+      expect(find.textContaining('Имэйл илгээх тохиргоог'), findsNothing);
+      expect(doctorQueries, ['3']);
+
+      await press(tester, 'Сонгосон үйлчилгээгээр үргэлжлүүлэх');
+      expect(doctorQueries, ['3', '3']);
+      expect(serviceReads, 2);
+      expect(writes, 0);
+      expect(selected, findsOneWidget);
+      expect(error, findsNothing);
+      expect(find.text('Тест эмч'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 
   testWidgets(
     'History shows a failed previous page and keeps page two until retry',
