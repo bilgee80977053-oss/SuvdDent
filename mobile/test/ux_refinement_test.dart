@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:nexora_dental_mobile/app/app_theme.dart';
+import 'package:nexora_dental_mobile/app/clinical_widgets.dart' show ClinicalCalendarPicker;
 import 'package:nexora_dental_mobile/app/nexora_app.dart';
 import 'package:nexora_dental_mobile/live/dental_api.dart' show DentalApi, calendarDate;
 import 'package:nexora_dental_mobile/live/live_patient_flow.dart';
@@ -144,6 +147,71 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'Slot read failures keep the chosen day until a successful empty retry',
+    (tester) async {
+      final reads = <Uri>[];
+      var writes = 0;
+      final api = fixtures.makeApi((request) {
+        if (request.method != 'GET' && request.url.path != '/api/Auth/login') {
+          writes++;
+        }
+        if (request.url.path == '/api/appointments/slots') {
+          reads.add(request.url);
+          if (reads.length == 2) throw TimeoutException('synthetic');
+          if (reads.length == 3) return fixtures.response({}, 503);
+          if (reads.length == 4) {
+            return fixtures.response({
+              'date': request.url.queryParameters['date'],
+              'timeZoneId': 'Asia/Ulaanbaatar',
+              'slots': [],
+            });
+          }
+        }
+        return fixtures.standard(request);
+      });
+      await login(tester, api: api);
+      await press(tester, 'Миний профайлыг авах');
+      await press(tester, 'Үйлчилгээ авах');
+      await tester.tap(find.text('Тест үйлчилгээ'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Энэ үйлчилгээгээр цаг захиалах'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Тест эмч'));
+      await tester.pumpAndSettle();
+      await press(tester, 'Огноо, цаг сонгох');
+      expect(find.text('09:00'), findsOneWidget);
+      final calendar = find.byType(ClinicalCalendarPicker);
+      final today = tester.widget<ClinicalCalendarPicker>(calendar).currentDay;
+      final next = DateTime.utc(today.year, today.month, today.day + 2);
+      final day = find.descendant(of: calendar, matching: find.text('${next.day}'));
+      await tester.ensureVisible(day);
+      await tester.pumpAndSettle();
+      await tester.tap(day);
+      await tester.pumpAndSettle();
+
+      final error = find.textContaining('Боломжит цагийг ачаалж чадсангүй');
+      final empty = find.text('Энэ өдөр боломжит цаг алга. Өөр огноо сонгоно уу.');
+      for (final count in [2, 3]) {
+        expect(reads, hasLength(count));
+        expect(reads.last.queryParameters['date'], calendarDate(next));
+        expect(find.text(LiveLabels.date(calendarDate(next))), findsOneWidget);
+        expect(error, findsOneWidget);
+        expect(empty, findsNothing);
+        expect(find.text('09:00'), findsNothing);
+        final review = find.widgetWithText(FilledButton, 'Захиалгыг хянах');
+        expect(tester.widget<FilledButton>(review).onPressed, isNull);
+        await press(tester, 'Боломжит цагийг шинэчлэх');
+      }
+      expect(reads.skip(1), List.filled(3, reads[1]));
+      expect(writes, 0);
+      expect(error, findsNothing);
+      expect(empty, findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 
   testWidgets(
     'Catalog retries keep the chosen service after offline and doctor 503',

@@ -107,6 +107,9 @@ class DentalApi {
     Set<int> statuses = const {200},
   }) async {
     final signingIn = path == '/api/Auth/login' || path == '/api/Auth/me';
+    final slotRead = method == 'GET' && path == '/api/appointments/slots';
+    const slotReadError =
+        'Боломжит цагийг ачаалж чадсангүй. Түр хүлээгээд «Боломжит цагийг шинэчлэх» товчийг дарна уу.';
     final catalogRead = method == 'GET' &&
         (path == '/api/appointments/services' ||
             path == '/api/appointments/doctors');
@@ -153,6 +156,7 @@ class DentalApi {
         var message = path == '/api/appointments/me' && response.statusCode == 503
             ? 'Захиалгын жагсаалтыг ачаалж чадсангүй. Түр хүлээгээд дахин оролдоно уу.'
             : messageFor(response.statusCode);
+        if (slotRead && response.statusCode == 503) message = slotReadError;
         if (catalogRead && response.statusCode == 503) {
           message = path == '/api/appointments/doctors'
               ? 'Эмчийн жагсаалтыг ачаалж чадсангүй. Түр хүлээгээд дахин оролдоно уу.'
@@ -178,6 +182,7 @@ class DentalApi {
     } on ApiFailure {
       rethrow;
     } on TimeoutException {
+      if (slotRead) throw const ApiFailure(slotReadError);
       if (signingIn) {
         throw const ApiFailure(
           'Холболтын хугацаа дууслаа. Интернэт холболтоо шалгаад дахин оролдоно уу.',
