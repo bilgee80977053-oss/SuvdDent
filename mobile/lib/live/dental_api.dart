@@ -107,7 +107,10 @@ class DentalApi {
     Set<int> statuses = const {200},
   }) async {
     final signingIn = path == '/api/Auth/login' || path == '/api/Auth/me';
-    final slotRead = method == 'GET' && path == '/api/appointments/slots';
+    final rescheduleSlotRead =
+        method == 'GET' && path.endsWith('/reschedule-slots');
+    final slotRead = rescheduleSlotRead ||
+        (method == 'GET' && path == '/api/appointments/slots');
     const slotReadError =
         'Боломжит цагийг ачаалж чадсангүй. Түр хүлээгээд «Боломжит цагийг шинэчлэх» товчийг дарна уу.';
     final catalogRead = method == 'GET' &&
@@ -192,6 +195,7 @@ class DentalApi {
         'Холболтын хугацаа дууслаа. Дахин оролдоно уу. Захиалгын хүсэлтийн дугаар хэвээр үлдэнэ.',
       );
     } on http.ClientException {
+      if (rescheduleSlotRead) throw const ApiFailure(slotReadError);
       if (signingIn || catalogRead) {
         throw const ApiFailure(
           'Сервертэй холбогдож чадсангүй. Интернэт холболтоо шалгаад дахин оролдоно уу.',
