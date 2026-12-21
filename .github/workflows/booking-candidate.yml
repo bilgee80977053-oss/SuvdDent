@@ -1,0 +1,298 @@
+name: Booking catalog and keyboard cancellation verification
+run-name: Booking base 5e4e76a191922d3fca9093dcab8846bcec8f11b3
+
+on:
+  pull_request:
+    branches: [review/booking-cancellation-117]
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  booking:
+    # This stacked PR supplies the workflow. Test only the reviewed product commit.
+    if: >-
+      github.repository == 'bilgee80977053-oss/SuvdDent' &&
+      github.event.repository.private == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'ci/booking-cancellation-117' &&
+      github.event.pull_request.base.sha == '5e4e76a191922d3fca9093dcab8846bcec8f11b3' &&
+      github.base_ref == 'review/booking-cancellation-117'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      EXPECTED_SHA: 5e4e76a191922d3fca9093dcab8846bcec8f11b3
+      FLUTTER_SUPPRESS_ANALYTICS: 'true'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 4
+          persist-credentials: false
+      # The event base SHA can be stale. Check both actual PR parents before running any candidate code.
+      - name: Require exact cancellation review base and workflow head, then detach at reviewed base
+        shell: bash
+        env:
+          REVIEW_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git show -s --format=%P HEAD)" = "$EXPECTED_SHA $REVIEW_HEAD"
+          test "$(git show -s --format=%P "$REVIEW_HEAD")" = "$EXPECTED_SHA"
+          test "$(git show -s --format=%P "$EXPECTED_SHA")" = "55910623f5672547cbbd5b483fa53802ee17b4cb"
+          test "$(git show -s --format=%P 55910623f5672547cbbd5b483fa53802ee17b4cb)" = "d99378f637957e0715536de5cdb5b6bcc3cd9c27"
+          test "$(git diff --name-only d99378f637957e0715536de5cdb5b6bcc3cd9c27 55910623f5672547cbbd5b483fa53802ee17b4cb)" = "$(printf '%s\n' backend/DentalApi.IntegrationTests/AppointmentApiTests.cs backend/DentalApi/Controllers/AppointmentsController.cs)"
+          test "$(git diff --name-only 55910623f5672547cbbd5b483fa53802ee17b4cb "$EXPECTED_SHA")" = "$(printf '%s\n' mobile/lib/live/live_patient_flow.dart mobile/test/cancellation_test.dart)"
+          test "$(git diff --name-only "$EXPECTED_SHA" "$REVIEW_HEAD")" = ".github/workflows/booking-candidate.yml"
+          git diff --check "$EXPECTED_SHA" "$REVIEW_HEAD"
+          git checkout --detach "$EXPECTED_SHA"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: '10.0.405'
+      - name: Run offline backend regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          if [[ -v NEXORA_PG_TEST_CONNECTION || -v PGPASSWORD || -v SUVDDENT_CLOUD_CI_PG || -v SUVDDENT_REHEARSAL_SOCKET || -v SUVDDENT_FLUTTER_TOOL || -v SUVDDENT_E2E_FLUTTER ]]; then
+            exit 1
+          fi
+          dotnet build backend/NexoraDental.sln -c Release
+          dotnet test backend/NexoraDental.sln --no-build --logger trx --results-directory "$RUNNER_TEMP/booking-results" -c Release --filter 'Category!=PostgreSqlIntegration&Category!=PostgreSqlConcurrency'
+      - name: Require Addenda discovery passes for deniedUserId 11, 15 and 16
+        id: addenda
+        if: success() || failure()
+        shell: python
+        run: |
+          import os
+          import re
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          results = Path(os.environ["RUNNER_TEMP"]) / "booking-results"
+          method = "Addenda_discovery_is_bounded_metadata_only_deterministic_and_encounter_scoped"
+          rows = [row for path in results.glob("*.trx")
+                  for row in ET.parse(path).iterfind(".//{*}UnitTestResult")]
+          prefix = f"DentalApi.IntegrationTests.EncounterTreatmentTests.{method}"
+          cases = [row for row in rows if row.get("testName", "").startswith(prefix)]
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              for status in ("Passed", "Failed", "NotExecuted"):
+                  print(f"{status}={sum(row.get('outcome') == status for row in rows)}", file=out)
+          contract = "DentalApi.IntegrationTests.AppointmentApiTests.Booking_mutations_publish_the_success_statuses_and_appointment_json_schema"
+          if [row.get("outcome") for row in rows if row.get("testName") == contract] != ["Passed"]:
+              raise SystemExit("Expected one passing booking OpenAPI contract in the full regression")
+          conflict = "DentalApi.IntegrationTests.AppointmentApiTests.Booking_mutations_publish_and_return_conflict_messages"
+          if [row.get("outcome") for row in rows if row.get("testName") == conflict] != ["Passed"]:
+              raise SystemExit("Expected one passing booking conflict case in the full regression")
+          reads = "DentalApi.IntegrationTests.AppointmentApiTests.Appointment_history_and_detail_include_only_owned_display_labels_after_reschedule_and_cancel"
+          if [row.get("outcome") for row in rows if row.get("testName") == reads] != ["Passed"]:
+              raise SystemExit("Expected one passing history and detail contract in the full regression")
+          slots = "DentalApi.IntegrationTests.AppointmentApiTests.Reschedule_slots_exclude_only_the_owned_original_and_make_no_changes"
+          if [row.get("outcome") for row in rows if row.get("testName") == slots] != ["Passed"]:
+              raise SystemExit("Expected one passing booking and reschedule availability contract")
+          catalog = "DentalApi.IntegrationTests.AppointmentApiTests.Catalog_is_tenant_scoped_active_published_and_safe_and_existing_endpoints_work"
+          if [row.get("outcome") for row in rows if row.get("testName") == catalog] != ["Passed"]:
+              raise SystemExit("Expected one passing patient booking catalog contract")
+          from collections import Counter
+          counts = Counter(row.get("outcome") for row in rows)
+          print(f"::notice::Offline regression including booking contract: {dict(counts)}")
+          if counts != {"Passed": 788, "NotExecuted": 6}:
+              raise SystemExit("Expected 788 passes and six opt-in cases not executed")
+          expected = [f"{prefix}(deniedUserId: {uid})" for uid in (11, 15, 16)]
+          if sorted(row.get("testName") for row in cases) != expected:
+              raise SystemExit("Expected exactly one Addenda result each for 11, 15 and 16")
+          for case in cases:
+              if case.get("outcome") != "Passed":
+                  trace = case.findtext(".//{*}StackTrace", "")
+                  lines = re.findall(r"EncounterTreatmentTests[.]cs:line ([0-9]+)", trace)
+                  print(f"::error::{case.get('testName')} did not pass. Lines {lines[:5]}")
+                  raise SystemExit(1)
+      - name: Require email consent withdrawal pass (backend TRX ${{ steps.addenda.outputs.Passed }} passed, ${{ steps.addenda.outputs.Failed }} failed, ${{ steps.addenda.outputs.NotExecuted }} not executed)
+        if: success() || failure()
+        shell: python
+        run: |
+          import os
+          import re
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          results = Path(os.environ["RUNNER_TEMP"]) / "booking-results"
+          method = "Email_consent_withdrawn_during_backoff_suppresses_confirmation_retry"
+          cases = [case for path in results.glob("*.trx")
+                   for case in ET.parse(path).iterfind(".//{*}UnitTestResult")
+                   if case.get("testName", "").split(".")[-1] == method]
+          if len(cases) != 1:
+              print(f"::error::Expected one consent withdrawal result, found {len(cases)}")
+              raise SystemExit(1)
+          if cases[0].get("outcome") != "Passed":
+              trace = cases[0].findtext(".//{*}StackTrace", "")
+              line = re.search(r"AppointmentApiTests.cs:line ([0-9]+)", trace)
+              print("::error::Consent withdrawal test did not pass" + (f" at line {line[1]}" if line else ""))
+              raise SystemExit(1)
+      - name: Require all three availability no-store TRX results
+        if: success() || failure()
+        shell: python
+        run: |
+          import os
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          methods = (
+              "Reschedule_slots_exclude_only_the_owned_original_and_make_no_changes",
+              "Reschedule_slots_enforce_ownership_and_require_future_confirmed_appointment",
+              "Slots_are_actual_buffer_aware_advisory_and_remove_doctor_and_patient_conflicts",
+          )
+          results = Path(os.environ["RUNNER_TEMP"]) / "booking-results"
+          rows = [row for path in results.glob("*.trx")
+                  for row in ET.parse(path).iterfind(".//{*}UnitTestResult")]
+          for method in methods:
+              name = "DentalApi.IntegrationTests.AppointmentApiTests." + method
+              outcomes = [row.get("outcome") for row in rows if row.get("testName") == name]
+              if outcomes != ["Passed"]:
+                  print(f"::error::{method} expected one pass, found {outcomes}")
+                  raise SystemExit(1)
+              print(f"::notice::TRX passed once: {method}")
+      - name: Require one passing registration password bounds test before sending a code
+        if: success() || failure()
+        shell: python
+        run: |
+          import os
+          import re
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          results = Path(os.environ["RUNNER_TEMP"]) / "booking-results"
+          method = "DentalApi.IntegrationTests.RegistrationOtpTests.Registration_explains_password_bounds_before_sending_a_code"
+          cases = [case for path in results.glob("*.trx")
+                   for case in ET.parse(path).iterfind(".//{*}UnitTestResult")
+                   if case.get("testName", "") == method]
+          if len(cases) != 1:
+              print(f"::error::Expected one registration result, found {len(cases)}")
+              raise SystemExit(1)
+          if cases[0].get("outcome") != "Passed":
+              trace = cases[0].findtext(".//{*}StackTrace", "")
+              line = re.search(r"RegistrationOtpTests.cs:line ([0-9]+)", trace)
+              print("::error::Registration bounds test did not pass" + (f" at line {line[1]}" if line else ""))
+              raise SystemExit(1)
+      - name: Require one passing patient estimate privacy and non-payability test
+        if: success() || failure()
+        shell: python
+        run: |
+          import os
+          import re
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          results = Path(os.environ["RUNNER_TEMP"]) / "booking-results"
+          method = "Patient_estimate_is_private_uncached_and_never_a_payable_invoice"
+          cases = [case for path in results.glob("*.trx")
+                   for case in ET.parse(path).iterfind(".//{*}UnitTestResult")
+                   if case.get("testName", "").split(".")[-1] == method]
+          if len(cases) != 1:
+              print(f"::error::Expected one estimate result, found {len(cases)}")
+              raise SystemExit(1)
+          if cases[0].get("outcome") != "Passed":
+              trace = cases[0].findtext(".//{*}StackTrace", "")
+              line = re.search(r"AppointmentApiTests.cs:line ([0-9]+)", trace)
+              print("::error::Estimate test did not pass" + (f" at line {line[1]}" if line else ""))
+              raise SystemExit(1)
+      - name: Require all three rejected reschedule cases to pass (doctor, patient, commit)
+        shell: python
+        run: |
+          import os
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          results = Path(os.environ["RUNNER_TEMP"]) / "booking-results"
+          method = "Reschedule_failure_preserves_source_and_outbox_without_a_move_record("
+          cases = [case for path in results.glob("*.trx")
+                   for case in ET.parse(path).iterfind(".//{*}UnitTestResult")
+                   if method in case.get("testName", "")]
+          for mode in ("doctor", "patient", "commit"):
+              outcomes = [case.get("outcome") for case in cases if mode in case.get("testName")]
+              if outcomes != ["Passed"]:
+                  raise SystemExit(f"{mode} expected one pass, observed {outcomes}")
+      - name: Verify exact candidate and install pinned Flutter
+        shell: bash
+        env:
+          FLUTTER_REVISION: abaf9c523780a608bd46686fd5e53740a07077f8
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          sdk="$RUNNER_TEMP/flutter-sdk"
+          git init "$sdk"
+          git -C "$sdk" remote add origin https://github.com/flutter/flutter.git
+          git -C "$sdk" fetch --depth=1 origin refs/tags/3.47.7:refs/tags/3.47.7
+          git -C "$sdk" checkout --detach "$FLUTTER_REVISION"
+          test "$(git -C "$sdk" rev-parse 'refs/tags/3.47.7^{commit}')" = "$FLUTTER_REVISION"
+          echo "$sdk/bin" >> "$GITHUB_PATH"
+      - name: Analyze and run Flutter widget tests
+        working-directory: mobile
+        shell: bash
+        run: |
+          set -euo pipefail
+          flutter pub get --enforce-lockfile
+          flutter analyze --no-pub
+          flutter test --no-pub --reporter expanded | tee "$RUNNER_TEMP/full.log"
+          awk 'NF {last=$0} END {exit !(last ~ /[[:space:]][+]314: All tests passed![[:space:]]*$/)}' "$RUNNER_TEMP/full.log"
+          echo "::notice::Flutter full suite passed=314 failed=0 skipped=0"
+      - name: Verify Keyboard cancellation identifies the second booking and Escape declines separately
+        working-directory: mobile
+        shell: bash
+        run: |
+          set -euo pipefail
+          flutter test --no-pub --reporter expanded --name '^Keyboard cancellation identifies the second booking and Escape declines$' test/cancellation_test.dart | tee "$RUNNER_TEMP/keyboard-cancel.log"
+          awk 'NF {last=$0} END {exit !(last ~ /[[:space:]][+]1: All tests passed![[:space:]]*$/)}' "$RUNNER_TEMP/keyboard-cancel.log"
+          echo "::notice::Keyboard cancellation identifies the second booking and Escape declines passed=1 failed=0 skipped=0 (already in full suite)"
+      - name: Verify Flutter with the loopback booking and clinician APIs (synthetic only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -v NEXORA_PG_TEST_CONNECTION || -v PGPASSWORD || -v SUVDDENT_FLUTTER_TOOL || -v SUVDDENT_E2E_FLUTTER ]]; then
+            echo 'Unexpected PostgreSQL or Flutter loopback opt-in.' >&2
+            exit 1
+          fi
+          SUVDDENT_FLUTTER_TOOL="$(command -v flutter)" dotnet test backend/DentalApi.IntegrationTests/DentalApi.IntegrationTests.csproj \
+            -c Release --filter 'Category=ClinicalFlutterLoopback' --logger "trx;LogFileName=clinical.trx" --results-directory "$RUNNER_TEMP/loopback-results"
+          SUVDDENT_E2E_FLUTTER="$(command -v flutter)" dotnet test backend/DentalApi.IntegrationTests/DentalApi.IntegrationTests.csproj \
+            -c Release --filter 'Category=FlutterLoopback' --logger "trx;LogFileName=booking.trx" --results-directory "$RUNNER_TEMP/loopback-results"
+      - name: Require one passing atomic_reschedule_loopback_test.dart harness
+        if: success() || failure()
+        shell: python
+        run: |
+          import os
+          import re
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          results = Path(os.environ["RUNNER_TEMP"]) / "loopback-results"
+          rows = [row for path in results.glob("*.trx") for row in ET.parse(path).iterfind(".//{*}UnitTestResult")]
+          if len({row.get("testName") for row in rows}) != 4 or len(rows) != 4 or any(row.get("outcome") != "Passed" for row in rows):
+              raise SystemExit("Expected four distinct passing loopback tests")
+          print("::notice::Loopback passed=4 failed=0 skipped=0")
+          method = "Flutter_reschedule_widget_over_real_loopback_preserves_original_on_conflict_and_replays"
+          cases = [case for path in results.glob("*.trx")
+                   for case in ET.parse(path).iterfind(".//{*}UnitTestResult")
+                   if case.get("testName", "").split(".")[-1] == method]
+          if len(cases) != 1:
+              print(f"::error::Expected one loopback result, found {len(cases)}")
+              raise SystemExit(1)
+          if cases[0].get("outcome") != "Passed":
+              message = cases[0].findtext(".//{*}Message", "")
+              lines = re.findall(r"atomic_reschedule_loopback_test[.]dart:([0-9]+)", message)
+              print(f"::error::Booking harness did not pass. Dart lines {lines[:5]}")
+              raise SystemExit(1)
+      - name: Compile functional Flutter Web release for loopback QA (no serve or upload)
+        working-directory: mobile
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          git diff --exit-code --quiet HEAD -- lib web pubspec.yaml pubspec.lock
+          flutter build web --release --no-pub --no-web-resources-cdn --no-wasm-dry-run \
+            --pwa-strategy=none --target lib/pwa_functional_main.dart \
+            --dart-define=SUVDDENT_PWA_ALLOW_LOOPBACK=true
+          test -s build/web/index.html
+          test -s build/web/main.dart.js
+          test -s build/web/manifest.json
