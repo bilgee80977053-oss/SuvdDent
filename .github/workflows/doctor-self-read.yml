@@ -1,0 +1,77 @@
+name: Doctor self-profile read regression
+run-name: Test candidate d3de9c867806664b49832903d009c16eb750aa34
+
+on:
+  pull_request:
+    branches: [api/doctor-self-read-125]
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    # This stacked PR supplies the workflow. Test only the test candidate.
+    if: >-
+      github.repository == 'bilgee80977053-oss/SuvdDent' &&
+      github.event.repository.private == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'ci/doctor-self-read-125' &&
+      github.event.pull_request.base.sha == 'd3de9c867806664b49832903d009c16eb750aa34' &&
+      github.base_ref == 'api/doctor-self-read-125'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      EXPECTED_SHA: d3de9c867806664b49832903d009c16eb750aa34
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 4
+          persist-credentials: false
+      # The event base SHA can be stale. Check both actual PR parents before running any candidate code.
+      - name: Require exact test candidate and workflow head, then detach at reviewed base
+        shell: bash
+        env:
+          REVIEW_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git show -s --format=%P HEAD)" = "$EXPECTED_SHA $REVIEW_HEAD"
+          test "$(git show -s --format=%P "$REVIEW_HEAD")" = "$EXPECTED_SHA"
+          test "$(git show -s --format=%P "$EXPECTED_SHA")" = "939918044fef38828e5957476a7d048e4a5aab4c"
+          test "$(git diff --name-only 939918044fef38828e5957476a7d048e4a5aab4c "$EXPECTED_SHA")" = "$(printf '%s\n' backend/DentalApi.IntegrationTests/DoctorProfileTests.cs backend/DentalApi/Controllers/DoctorsController.cs)"
+          test "$(git diff --name-only "$EXPECTED_SHA" "$REVIEW_HEAD")" = ".github/workflows/doctor-self-read.yml"
+          git diff --check "$EXPECTED_SHA" "$REVIEW_HEAD"
+          git checkout --detach "$EXPECTED_SHA"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: '10.0.405'
+      - name: Run offline backend regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          if [[ -v NEXORA_PG_TEST_CONNECTION || -v PGPASSWORD || -v SUVDDENT_CLOUD_CI_PG || -v SUVDDENT_REHEARSAL_SOCKET || -v SUVDDENT_FLUTTER_TOOL || -v SUVDDENT_E2E_FLUTTER ]]; then
+            exit 1
+          fi
+          dotnet build backend/NexoraDental.sln -c Release
+          dotnet test backend/NexoraDental.sln --no-build --logger trx --results-directory "$RUNNER_TEMP/backend-results" -c Release --filter 'Category!=PostgreSqlIntegration&Category!=PostgreSqlConcurrency'
+      - name: Verify doctor self-profile case once in the backend TRX
+        shell: python
+        run: |
+          import os
+          import xml.etree.ElementTree as ET
+          from collections import Counter
+          from pathlib import Path
+
+          results = Path(os.environ["RUNNER_TEMP"]) / "backend-results"
+          rows = [row for path in results.glob("*.trx")
+                  for row in ET.parse(path).iterfind(".//{*}UnitTestResult")]
+          case = "DentalApi.IntegrationTests.DoctorProfileTests.Eligible_Doctor_disappears_after_unpublished_profile_creation"
+          if [row.get("outcome") for row in rows if row.get("testName") == case] != ["Passed"]:
+              raise SystemExit("Expected one passing doctor self-profile case")
+          counts = Counter(row.get("outcome") for row in rows)
+          print(f"::notice::Backend TRX including doctor self-profile case {dict(counts)}")
+          if counts != {"Passed": 790, "NotExecuted": 6}:
+              raise SystemExit("Expected 790 passes and six opt-in skips")
