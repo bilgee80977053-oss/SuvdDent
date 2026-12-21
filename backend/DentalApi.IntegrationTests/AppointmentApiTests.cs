@@ -192,14 +192,25 @@ public sealed class AppointmentApiTests
         using var create = await client.PostAsJsonAsync(Url, Request(start));
         using var move = await client.PostAsJsonAsync(MoveUrl(original.Id),
             new RescheduleAppointmentRequest(start, Guid.NewGuid()));
-        foreach (var response in new[] { create, move })
+        using var scope = app.Services.CreateScope();
+        var document = scope.ServiceProvider.GetRequiredService<ISwaggerProvider>().GetSwagger("v1");
+        foreach (var (path, response) in new[] { (Url, create), ($"{Url}/{{id}}/reschedule", move) })
         {
             Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
             var body = await response.Content.ReadFromJsonAsync<JsonElement>();
             Assert.Equal("Захиалгын мэдээлэл буруу байна.", body.GetProperty("message").GetString());
+            var mediaType = start.Length == 0 ? "application/problem+json" : "application/json";
+            Assert.Equal(mediaType, response.Content.Headers.ContentType?.MediaType);
+            var content = document.Paths[path].Operations![HttpMethod.Post].Responses!["400"].Content!;
+            var reference = Assert.IsType<OpenApiSchemaReference>(content[mediaType].Schema);
+            var schema = document.Components!.Schemas![reference.Reference.Id!];
+            Assert.Contains("message", schema.Required!);
+            Assert.Equal(JsonSchemaType.String, schema.Properties!["message"].Type);
+            Assert.Equal(start.Length == 0, schema.Properties.ContainsKey("errors"));
+            Assert.Equal(start.Length == 0, body.TryGetProperty("errors", out _));
             if (start.Length == 0)
             {
-                Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+                Assert.Contains("status", schema.Properties.Keys);
                 Assert.Equal(400, body.GetProperty("status").GetInt32());
                 Assert.NotEmpty(body.GetProperty("errors").EnumerateObject());
             }

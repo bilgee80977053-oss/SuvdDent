@@ -101,6 +101,7 @@ builder.Services.AddCors(options => options.AddPolicy("ConfiguredOrigins", polic
 
 builder.Services.AddSwaggerGen(options =>
 {
+    options.OperationFilter<DentalApi.Controllers.BookingValidationOperationFilter>();
     options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
     {
         Type = SecuritySchemeType.Http,
