@@ -1,12 +1,24 @@
 # Autonomous development handover
 
-## Booking RC after #111
+## Dec 23 booking draft #119
+
+**Functional code review only. Full RC acceptance pending. Production NO-GO.**
+[Run 50739762518, job 156571992489](https://github.com/bilgee80977053-oss/SuvdDent/actions/runs/50739762518/job/156571992489) verified `5e4e76a191922d3fca9093dcab8846bcec8f11b3`.
+.NET recorded 788 passes, 0 failures and 6 opt-in skips. Flutter recorded 314 passes, 0 failures and 0 skips.
+All four synthetic API loopbacks and the Flutter Web release build passed.
+
+Keep the product branch fixed. Review the catalog arrays and keyboard cancellation labels, then record remaining evidence against the same SHA.
+The #97 PostgreSQL and #99 browser requests remain unapproved and concerned different revisions.
+Obtain separate approval for each check on #119. Physical devices and screen readers remain unverified.
+See the [RC checklist and historical #115 evidence](docs/production/BOOKING_RC_115.md).
+
+## Historical checkpoint after #111
 
 [Run 50660804498, job 156322907488](https://github.com/bilgee80977053-oss/SuvdDent/actions/runs/50660804498/job/156322907488) verified #111 at `ed15d950642bb854cb64895cbbc753f5300c6e6b`.
 Backend had 788 passes, 0 failures and 6 opt-in skips. Flutter had 310 passes, 0 failures and 0 skips.
 All four synthetic loopback checks and the Flutter Web release build passed.
 
-The history and detail GET schemas and catalog retry changes on top of #111 await validation.
+At that checkpoint the history and detail GET schemas and catalog retry changes awaited validation.
 Separate operator approvals remain pending for disposable PostgreSQL checks on #97
 (`ad7d2bad2f71f7df59a71f9b3c0d4da2c80838e2`) and browser E2E on #99
 (`61570a30db1221767422eebb765b09590aef6d34`).
