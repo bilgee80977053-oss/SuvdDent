@@ -261,9 +261,14 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
     VoidCallback action, {
     bool enabled = true,
     bool secondary = false,
+    String? semanticContext,
   }) {
     final canPress = !flow.busy && enabled;
     final onPressed = canPress ? action : null;
+    final text = Text(
+      label,
+      semanticsLabel: semanticContext == null ? null : '$label, $semanticContext',
+    );
     final control = secondary
         ? OutlinedButton(
             onPressed: onPressed,
@@ -282,7 +287,7 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
                 borderRadius: BorderRadius.circular(15),
               ),
             ),
-            child: Text(label),
+            child: text,
           )
         : FilledButton(
             onPressed: onPressed,
@@ -294,7 +299,7 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
                     minimumSize: Size(48, navyBlush ? 58 : 52),
                   )
                 : null,
-            child: Text(label),
+            child: text,
           );
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
@@ -1534,7 +1539,10 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Тийм, цуцлах'),
+            child: Text(
+              'Тийм, цуцлах',
+              semanticsLabel: 'Тийм, цуцлах, захиалга №${value.id}',
+            ),
           ),
         ],
       ),
@@ -1678,6 +1686,8 @@ class _LivePatientFlowState extends State<LivePatientFlow> {
                 ? 'Цуцлахыг дахин оролдох'
                 : 'Захиалга цуцлах',
             () => confirmCancellation(value),
+            semanticContext:
+                'захиалга №${value.id}, ${local(value.startUtc, value.clinicTimeZoneId)}',
           ),
       ],
     ),
