@@ -493,6 +493,24 @@ public sealed class AppointmentApiTests
     public async Task Reschedule_slots_exclude_only_the_owned_original_and_make_no_changes()
     {
         using var app = await App();
+        using var scope = app.Services.CreateScope();
+        var document = scope.ServiceProvider.GetRequiredService<ISwaggerProvider>().GetSwagger("v1");
+        foreach (var path in new[] { $"{Url}/slots", $"{Url}/{{id}}/reschedule-slots" })
+        {
+            var ok = document.Paths[path].Operations![HttpMethod.Get].Responses!["200"];
+            var schema = Assert.IsType<OpenApiSchemaReference>(ok.Content!["application/json"].Schema);
+            Assert.Equal(nameof(AppointmentSlotsResponse), schema.Reference.Id);
+        }
+        var schemas = document.Components!.Schemas!;
+        var page = schemas[nameof(AppointmentSlotsResponse)].Properties!;
+        Assert.Contains("date", page.Keys);
+        Assert.Contains("timeZoneId", page.Keys);
+        var slot = Assert.IsType<OpenApiSchemaReference>(page["slots"].Items);
+        Assert.Equal(nameof(AppointmentSlot), slot.Reference.Id);
+        var times = schemas[nameof(AppointmentSlot)].Properties!;
+        Assert.Equal("date-time", times["startUtc"].Format);
+        Assert.Equal("date-time", times["endUtc"].Format);
+
         using var owner = await app.AsAsync(11);
         using var other = await app.AsAsync(27);
         var original = await Book(owner);
