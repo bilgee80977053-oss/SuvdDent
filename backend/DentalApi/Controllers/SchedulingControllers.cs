@@ -11,6 +11,8 @@ public class DoctorServicesController(SchedulingService scheduling) : Controller
 {
     private int ClinicId => int.Parse(User.FindFirst("clinicId")!.Value);
     [HttpGet]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType<DoctorServicesResponse>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Get(int doctorId) => Respond(await scheduling.ReadServices(ClinicId, doctorId));
     [HttpPut]
     public async Task<IActionResult> Put(int doctorId, UpdateDoctorServicesRequest request) =>
@@ -25,6 +27,8 @@ public class PatientAvailabilityController(SchedulingService scheduling) : Contr
     private int ClinicId => int.Parse(User.FindFirst("clinicId")!.Value);
     private int UserId => int.Parse(User.FindFirst("userId")!.Value);
     [HttpGet]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType<AvailabilityResponse>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Get() => Respond(await scheduling.ReadAvailability(ClinicId, UserId));
     [HttpPut]
     public async Task<IActionResult> Put(UpdateAvailabilityRequest request) =>

@@ -8,6 +8,8 @@ using DentalApi.Models;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.OpenApi;
+using Swashbuckle.AspNetCore.Swagger;
 using Xunit;
 
 namespace DentalApi.IntegrationTests;
@@ -37,7 +39,18 @@ public sealed class SchedulingTests
     {
         using var response = await client.GetAsync(url);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
         return (await response.Content.ReadFromJsonAsync<T>())!;
+    }
+
+    private static void AssertReadSchema<T>(DoctorApiFactory app, string path)
+    {
+        using var scope = app.Services.CreateScope();
+        var document = scope.ServiceProvider.GetRequiredService<ISwaggerProvider>().GetSwagger("v1");
+        var ok = document.Paths[path].Operations![HttpMethod.Get].Responses!["200"];
+        var schema = Assert.IsType<OpenApiSchemaReference>(ok.Content!["application/json"].Schema);
+        Assert.Equal(typeof(T).Name, schema.Reference.Id);
     }
     private static async Task<string> State(DoctorApiFactory app)
     {
@@ -65,6 +78,11 @@ public sealed class SchedulingTests
         var current = (await created.Content.ReadFromJsonAsync<DoctorServicesResponse>())!;
         Assert.NotEqual(original.Version, current.Version);
         Assert.Equal(2, current.Services.Length);
+        var stored = await Get<DoctorServicesResponse>(director, ServicesUrl);
+        Assert.Equal(31, stored.DoctorProfileId);
+        Assert.Equal(current.Version, stored.Version);
+        Assert.Equal(new[] { Service(), Service(52) }, stored.Services);
+        AssertReadSchema<DoctorServicesResponse>(app, "/api/admin/Doctors/{doctorId}/services");
         using var scope = app.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var id = await db.DoctorServices.Where(x => x.ServiceId == 51).Select(x => x.Id).SingleAsync();
@@ -212,6 +230,10 @@ public sealed class SchedulingTests
         Assert.Equal(HttpStatusCode.OK, put.StatusCode);
         var current = (await put.Content.ReadFromJsonAsync<AvailabilityResponse>())!;
         Assert.Equal(Window(), current.Intervals[0]);
+        var stored = await Get<AvailabilityResponse>(a, AvailabilityUrl);
+        Assert.Equal(current.Version, stored.Version);
+        Assert.Equal(new[] { Window(), Window(2) }, stored.Intervals);
+        AssertReadSchema<AvailabilityResponse>(app, AvailabilityUrl);
         Assert.All(current.Intervals, i => Assert.Equal(TimeSpan.Zero, i.StartUtc.Offset));
         Assert.Empty((await Get<AvailabilityResponse>(b, AvailabilityUrl)).Intervals);
         using var clear = await a.PutAsJsonAsync(AvailabilityUrl, new UpdateAvailabilityRequest(current.Version, []));
