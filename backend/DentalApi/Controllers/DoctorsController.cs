@@ -25,6 +25,8 @@ public class DoctorsController(DoctorProfileService profiles) : ControllerBase
 
     [Authorize(Roles = "Doctor")]
     [HttpGet("me")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType<DoctorResponse>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Me()
     {
         var profile = await profiles.ReadAsync(ClinicId, null, UserId, false);

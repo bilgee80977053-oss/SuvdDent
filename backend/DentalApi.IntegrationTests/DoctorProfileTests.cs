@@ -7,6 +7,8 @@ using DentalApi.Models;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.OpenApi;
+using Swashbuckle.AspNetCore.Swagger;
 using Xunit;
 
 namespace DentalApi.IntegrationTests;
@@ -104,6 +106,22 @@ public sealed class DoctorProfileTests
         using var after = await director.GetAsync("/api/admin/Doctors/eligible-users");
         Assert.Equal(HttpStatusCode.OK, after.StatusCode);
         Assert.Empty((await after.Content.ReadFromJsonAsync<EligibleDoctorUserResponse[]>())!);
+
+        const string path = "/api/Doctors/me";
+        using var doctor = await app.AsAsync(20);
+        using var self = await doctor.GetAsync(path);
+        Assert.Equal(HttpStatusCode.OK, self.StatusCode);
+        Assert.True(self.Headers.CacheControl?.NoStore);
+        var own = (await self.Content.ReadFromJsonAsync<DoctorResponse>())!;
+        Assert.Equal(profile.Id, own.Id);
+        Assert.Equal(profile.Version, own.Version);
+        Assert.False(own.IsPublished);
+
+        using var scope = app.Services.CreateScope();
+        var document = scope.ServiceProvider.GetRequiredService<ISwaggerProvider>().GetSwagger("v1");
+        var ok = document.Paths[path].Operations![HttpMethod.Get].Responses!["200"];
+        var schema = Assert.IsType<OpenApiSchemaReference>(ok.Content!["application/json"].Schema);
+        Assert.Equal(nameof(DoctorResponse), schema.Reference.Id);
     }
 
     [Fact]
