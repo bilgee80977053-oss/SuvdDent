@@ -70,13 +70,20 @@ It does not apply to middleware-only responses or govern client storage.
 | Clinic Director | 403 | 403 | 403 |
 | Clinic Nurse | 403 | 403 | 403 |
 | Clinic Accountant | 403 | 403 by role guard | 403 verified for the same-clinic addenda collection in #121 |
-| System / Platform identity alone | Separate authentication scheme | No Clinic Doctor authority | No Clinic Doctor authority |
+| System identity alone | Separate authentication scheme | No Clinic Doctor authority | No Clinic Doctor authority |
+| Platform-only session | Separate authentication scheme | 401 verified in #123 | 401 verified in #123 |
 | Anonymous | 401 | 401 | 401 |
 | Receptionist | Undefined | Undefined | Undefined |
 
-These are controller rules for valid requests. Platform-only and other Accountant clinical
+These are controller rules for valid requests. Other Platform-only and Accountant clinical
 cases remain source review only. No reception or delegation policy is implied.
 
+- #123 [Hosted job 156758559585](https://github.com/bilgee80977053-oss/SuvdDent/actions/runs/50796190532/job/156758559585) verified `93c06adcd0880e1c8f85a80f68abaa931f12835c`.
+  `PlatformAccountTests.Platform_session_cannot_read_assigned_encounters_treatment_or_addenda`
+  passed once. A synthetic Platform login could read its own profile. GET requests for
+  assigned appointments, treatment, the addenda collection and individual addendum
+  returned 401 with empty bodies and produced no `HistoryRead` event. The eligible
+  assigned Doctor read the populated data on all four routes.
 - [Booking evidence](../../backend/APPOINTMENT_AUTHORIZATION.md) covers AppointmentsController
   and AppointmentApiTests. Booking ownership gives no clinical read right.
   ClinicalEncounterAccess.AssignedEncounters joins stored clinic, active patient,

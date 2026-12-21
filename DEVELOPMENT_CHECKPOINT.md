@@ -1,11 +1,20 @@
 # Development checkpoint
 
+## Phase A Platform-only clinical reads · #123
+
+[Hosted job 156758559585](https://github.com/bilgee80977053-oss/SuvdDent/actions/runs/50796190532/job/156758559585) verified `93c06adcd0880e1c8f85a80f68abaa931f12835c`.
+Release built with 0 warnings and 0 errors. Backend TRX recorded 790 passes, 0 failures
+and 6 opt-in skips. The new synthetic Platform case passed once. Assigned appointments,
+treatment, addenda list and addendum detail returned empty 401 responses with no
+`HistoryRead` event. The assigned Doctor read all four. Broader permissions, Phase A
+scoring and booking #119 acceptance remain unchanged.
+
 ## Phase A addenda collection · #121
 
 [Hosted job 156725842605](https://github.com/bilgee80977053-oss/SuvdDent/actions/runs/50786510930/job/156725842605) verified `2891f952b7396c2d6b2782a7fcccfa7a1e14fee2`.
 Release built with 0 warnings and 0 errors. The backend suite had 789 passes, 0 failures and 6 opt-in skips.
 Patient, Director, Nurse and Accountant cases each passed once. Only the same-clinic Accountant
-403 adds evidence. Platform-only access and broader clinical permissions remain unverified.
+403 adds evidence. This run did not cover Platform-only access or broader clinical permissions.
 
 ## Dec 23 booking draft #119
 
