@@ -15,9 +15,11 @@ public sealed class AppointmentsController(AppointmentService appointments) : Co
     private IActionResult Respond(AppointmentResult result) => StatusCode(result.Status, result.Data);
 
     [HttpGet("services")]
+    [ProducesResponseType<BookingServiceResponse[]>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Services() => Respond(await appointments.Services(ClinicId));
 
     [HttpGet("doctors")]
+    [ProducesResponseType<BookingDoctorResponse[]>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Doctors([FromQuery] int serviceId) => Respond(await appointments.DoctorsForService(ClinicId, serviceId));
 
     [HttpGet("slots")]

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:nexora_dental_mobile/live/live_flow_controller.dart';
@@ -368,6 +369,69 @@ void main() {
     expect(flow.notice, isNull);
     expect(flow.uncertainCancellations, isEmpty);
   });
+
+  testWidgets(
+    'Keyboard cancellation identifies the second booking and Escape declines',
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+      try {
+        var writes = 0;
+        await openHistory(tester, (request) {
+          if (request.method != 'GET' && request.url.path != '/api/Auth/login') {
+            writes++;
+          }
+          if (request.url.path != '/api/appointments/me') {
+            return fixture.standard(request);
+          }
+          return fixture.response({
+            'page': 1,
+            'pageSize': 20,
+            'items': [
+              {
+                ...booking(),
+                'id': 42,
+                'startUtc': '2030-01-03T02:00:00Z',
+                'endUtc': '2030-01-03T02:30:00Z',
+                'occupiedStartUtc': '2030-01-03T02:00:00Z',
+                'occupiedEndUtc': '2030-01-03T02:30:00Z',
+              },
+              booking(),
+            ],
+          });
+        });
+        final buttons = find.widgetWithText(FilledButton, 'Захиалга цуцлах');
+        expect(buttons, findsNWidgets(2));
+        await tester.ensureVisible(buttons.first);
+        await tester.pumpAndSettle();
+        final first = tester.getSemantics(buttons.first).label;
+        expect(first, startsWith('Захиалга цуцлах, захиалга №42,'));
+        expect(first, contains('10:00'));
+        final target = find.text('Захиалга цуцлах').last;
+        final focus = Focus.of(tester.element(target));
+        for (var i = 0; i < 30 && !focus.hasPrimaryFocus; i++) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await tester.pumpAndSettle();
+        }
+        expect(focus.hasPrimaryFocus, isTrue);
+        final second = tester.getSemantics(buttons.last).label;
+        expect(second, startsWith('Захиалга цуцлах, захиалга №41,'));
+        expect(second, contains('09:00'));
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        final confirm = find.widgetWithText(FilledButton, 'Тийм, цуцлах');
+        expect(tester.getSemantics(confirm).label, 'Тийм, цуцлах, захиалга №41');
+        expect(writes, 0);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(buttons, findsNWidgets(2));
+        expect(writes, 0);
+        await tester.pumpWidget(const SizedBox());
+      } finally {
+        semantics.dispose();
+      }
+    },
+  );
 
   testWidgets(
     'LIVE history dialog can decline, then confirm, show loading and refresh',

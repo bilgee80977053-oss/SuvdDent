@@ -1189,6 +1189,20 @@ public sealed class AppointmentApiTests
     public async Task Catalog_is_tenant_scoped_active_published_and_safe_and_existing_endpoints_work()
     {
         using var app = await App(); using var client = await app.AsAsync(11);
+        using var scope = app.Services.CreateScope();
+        var document = scope.ServiceProvider.GetRequiredService<ISwaggerProvider>().GetSwagger("v1");
+        foreach (var (route, itemType) in new[]
+        {
+            ("services", nameof(BookingServiceResponse)),
+            ("doctors", nameof(BookingDoctorResponse))
+        })
+        {
+            var ok = document.Paths[$"{Url}/{route}"].Operations![HttpMethod.Get].Responses!["200"];
+            var list = ok.Content!["application/json"].Schema!;
+            Assert.Equal(JsonSchemaType.Array, list.Type);
+            Assert.Equal(itemType, Assert.IsType<OpenApiSchemaReference>(list.Items).Reference.Id);
+        }
+
         var services = await client.GetFromJsonAsync<BookingServiceResponse[]>($"{Url}/services?clinicId=202");
         Assert.Equal(51, Assert.Single(services!).Id);
         var doctors = await client.GetFromJsonAsync<BookingDoctorResponse[]>($"{Url}/doctors?serviceId=51");
