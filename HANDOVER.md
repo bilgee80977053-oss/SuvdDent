@@ -1,5 +1,14 @@
 # Autonomous development handover
 
+## Doctor self-profile · draft #127
+
+[Hosted job 157112023526](https://github.com/bilgee80977053-oss/SuvdDent/actions/runs/50898328241/job/157112023526) verified `d3de9c867806664b49832903d009c16eb750aa34`.
+Release built with 0 warnings and 0 errors. Backend results included the expanded existing
+profile test once among 790 passes, with 0 failures and 6 opt-in skips. Private Doctor
+`GET /api/Doctors/me` now sends `Cache-Control: no-store` and declares `DoctorResponse` in Swagger.
+The public catalog, authorization, frozen RC #119 and Phase A score remain unchanged.
+This run added no Flutter, Web, PostgreSQL or device evidence and deployed nothing.
+
 ## Booking validation · draft #125
 
 [Hosted job 156991333269](https://github.com/bilgee80977053-oss/SuvdDent/actions/runs/50863518101/job/156991333269) verified `939918044fef38828e5957476a7d048e4a5aab4c`.
