@@ -1,0 +1,106 @@
+name: Booking validation and late availability
+run-name: Test candidate 939918044fef38828e5957476a7d048e4a5aab4c
+
+on:
+  pull_request:
+    branches: [review/booking-validation-123]
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    # This stacked PR supplies the workflow. Test only the test candidate.
+    if: >-
+      github.repository == 'bilgee80977053-oss/SuvdDent' &&
+      github.event.repository.private == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'ci/booking-validation-123' &&
+      github.event.pull_request.base.sha == '939918044fef38828e5957476a7d048e4a5aab4c' &&
+      github.base_ref == 'review/booking-validation-123'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      EXPECTED_SHA: 939918044fef38828e5957476a7d048e4a5aab4c
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 5
+          persist-credentials: false
+      # The event base SHA can be stale. Check both actual PR parents before running any candidate code.
+      - name: Require exact test candidate and workflow head, then detach at reviewed base
+        shell: bash
+        env:
+          REVIEW_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git show -s --format=%P HEAD)" = "$EXPECTED_SHA $REVIEW_HEAD"
+          test "$(git show -s --format=%P "$REVIEW_HEAD")" = "$EXPECTED_SHA"
+          test "$(git show -s --format=%P "$EXPECTED_SHA")" = "e1846b6621a45bcc26d80e1cebe8c9f5674379cf"
+          test "$(git show -s --format=%P e1846b6621a45bcc26d80e1cebe8c9f5674379cf)" = "93c06adcd0880e1c8f85a80f68abaa931f12835c"
+          test "$(git diff --name-only 93c06adcd0880e1c8f85a80f68abaa931f12835c e1846b6621a45bcc26d80e1cebe8c9f5674379cf)" = "$(printf '%s\n' backend/DentalApi.IntegrationTests/AppointmentApiTests.cs backend/DentalApi/Controllers/BookingValidationOperationFilter.cs backend/DentalApi/Program.cs)"
+          test "$(git diff --name-only e1846b6621a45bcc26d80e1cebe8c9f5674379cf "$EXPECTED_SHA")" = "mobile/test/reschedule_appointment_test.dart"
+          git diff --check 93c06adcd0880e1c8f85a80f68abaa931f12835c "$EXPECTED_SHA"
+          test "$(git diff --name-only "$EXPECTED_SHA" "$REVIEW_HEAD")" = ".github/workflows/booking-validation.yml"
+          git diff --check "$EXPECTED_SHA" "$REVIEW_HEAD"
+          git checkout --detach "$EXPECTED_SHA"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: '10.0.405'
+      - name: Run offline backend regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          if [[ -v NEXORA_PG_TEST_CONNECTION || -v PGPASSWORD || -v SUVDDENT_CLOUD_CI_PG || -v SUVDDENT_REHEARSAL_SOCKET || -v SUVDDENT_FLUTTER_TOOL || -v SUVDDENT_E2E_FLUTTER ]]; then
+            exit 1
+          fi
+          dotnet build backend/NexoraDental.sln -c Release
+          dotnet test backend/NexoraDental.sln --no-build --logger trx --results-directory "$RUNNER_TEMP/backend-results" -c Release --filter 'Category!=PostgreSqlIntegration&Category!=PostgreSqlConcurrency'
+      - name: Verify both booking validation inputs in the backend TRX
+        shell: python
+        run: |
+          import os
+          import xml.etree.ElementTree as ET
+          from collections import Counter
+          from pathlib import Path
+
+          results = Path(os.environ["RUNNER_TEMP"]) / "backend-results"
+          rows = [row for path in results.glob("*.trx")
+                  for row in ET.parse(path).iterfind(".//{*}UnitTestResult")]
+          prefix = "DentalApi.IntegrationTests.AppointmentApiTests.Invalid_booking_and_move_share_message_and_preserve_original"
+          cases = [row for row in rows if row.get("testName", "").startswith(prefix)]
+          if len(cases) != 2 or len({row.get("testName") for row in cases}) != 2 or any(row.get("outcome") != "Passed" for row in cases):
+              raise SystemExit("Expected both booking validation inputs to pass once")
+          counts = Counter(row.get("outcome") for row in rows)
+          print(f"::notice::Backend TRX including both booking validation cases {dict(counts)}")
+          if counts != {"Passed": 790, "NotExecuted": 6}:
+              raise SystemExit("Expected 790 passes and six opt-in skips")
+      - name: Verify exact candidate and install pinned Flutter
+        shell: bash
+        env:
+          FLUTTER_REVISION: abaf9c523780a608bd46686fd5e53740a07077f8
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          sdk="$RUNNER_TEMP/flutter-sdk"
+          git init "$sdk"
+          git -C "$sdk" remote add origin https://github.com/flutter/flutter.git
+          git -C "$sdk" fetch --depth=1 origin refs/tags/3.47.7:refs/tags/3.47.7
+          git -C "$sdk" checkout --detach "$FLUTTER_REVISION"
+          test "$(git -C "$sdk" rev-parse 'refs/tags/3.47.7^{commit}')" = "$FLUTTER_REVISION"
+          echo "$sdk/bin" >> "$GITHUB_PATH"
+      - name: Analyze and run Flutter widget tests
+        working-directory: mobile
+        shell: bash
+        run: |
+          set -euo pipefail
+          flutter pub get --enforce-lockfile
+          flutter analyze --no-pub
+          flutter test --no-pub --reporter expanded | tee "$RUNNER_TEMP/full.log"
+          awk 'NF {last=$0} END {exit !(last ~ /[[:space:]][+]315: All tests passed![[:space:]]*$/)}' "$RUNNER_TEMP/full.log"
+          echo "::notice::Flutter full suite passed=315 failed=0 skipped=0"
+          grep -F 'reschedule_appointment_test.dart: Late reschedule availability cannot replace a newer day and selection' "$RUNNER_TEMP/full.log"
