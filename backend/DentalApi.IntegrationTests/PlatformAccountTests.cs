@@ -9,6 +9,7 @@ using DentalApi.Models;
 using DentalApi.Services;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -111,6 +112,62 @@ public sealed class PlatformAccountTests
         using var app = new PlatformApiFactory(); await app.SeedAsync(); using var client = app.Client();
         using var response = await client.PostAsJsonAsync(Root + "register", new PlatformRegisterRequest("Synthetic", "a@example.invalid", null, new string('\u0416', 40)));
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Platform_session_cannot_read_assigned_encounters_treatment_or_addenda()
+    {
+        using var app = new PlatformApiFactory();
+        var now = new DateTimeOffset(DateTime.UtcNow.Date, TimeSpan.Zero);
+        await EncounterTreatmentTests.SeedEncounters(app, now);
+        var config = app.Services.GetRequiredService<IConfiguration>();
+        config["Features:ClinicalTreatment"] = "true";
+        config["Features:PerformedProcedureAcceptance"] = "true";
+        config["Features:AssignedEncounterAcceptance"] = "true";
+
+        using var client = app.Client();
+        await Register(app, client);
+        await Verify(app, client);
+        var login = await Login(client);
+        using var platform = Authorized(app, login.Token);
+        using var me = await platform.GetAsync(Root + "me");
+        Assert.Equal(HttpStatusCode.OK, me.StatusCode);
+
+        using var doctor = await app.AsAsync(13);
+        const string treatment = "/api/clinical/appointments/301/treatment";
+        const string addenda = treatment + "/addenda";
+        var key = Guid.NewGuid();
+        using var signed = await doctor.PostAsJsonAsync(treatment, new { note = "Synthetic clinical finding" });
+        Assert.Equal(HttpStatusCode.Created, signed.StatusCode);
+        using var added = await doctor.PostAsJsonAsync(addenda, new { requestId = key, note = "Synthetic amendment" });
+        Assert.Equal(HttpStatusCode.Created, added.StatusCode);
+
+        var assigned = FormattableString.Invariant(
+            $"/api/clinical/appointments/assigned?from={now.AddDays(-1):yyyy-MM-dd}&until={now.AddDays(1):yyyy-MM-dd}");
+        var detail = $"{addenda}/{key}";
+        foreach (var path in new[] { assigned, treatment, addenda, detail })
+        {
+            using var denied = await platform.GetAsync(path);
+            Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
+            Assert.Empty(await denied.Content.ReadAsByteArrayAsync());
+        }
+
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var reads = db.Set<ClinicalAuditEvent>().Where(e => e.Action == ClinicalAuditAction.HistoryRead);
+        Assert.False(await reads.AnyAsync());
+
+        var page = await doctor.GetFromJsonAsync<JsonElement>(assigned);
+        Assert.Contains(page.GetProperty("items").EnumerateArray(), item => item.GetProperty("appointmentId").GetInt32() == 301);
+        var record = await doctor.GetFromJsonAsync<JsonElement>(treatment);
+        Assert.Equal("Synthetic clinical finding", record.GetProperty("note").GetString());
+        var list = await doctor.GetFromJsonAsync<JsonElement>(addenda);
+        Assert.Equal(key, Assert.Single(list.GetProperty("items").EnumerateArray()).GetProperty("requestId").GetGuid());
+        var amendment = await doctor.GetFromJsonAsync<JsonElement>(detail);
+        Assert.Equal("Synthetic amendment", amendment.GetProperty("note").GetString());
+        var successfulReads = await reads.ToArrayAsync();
+        Assert.Equal(page.GetProperty("items").GetArrayLength() + 3, successfulReads.Length);
+        Assert.All(successfulReads, row => Assert.Equal((101, 13), (row.ClinicId, row.ActorUserId)));
     }
 
     [Fact]

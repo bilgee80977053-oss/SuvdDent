@@ -606,6 +606,12 @@ public sealed class EncounterTreatmentTests
     private static async Task<Factory> App(bool enabled = false)
     {
         var app = new Factory(enabled);
+        await SeedEncounters(app, Now);
+        return app;
+    }
+
+    internal static async Task SeedEncounters(DoctorApiFactory app, DateTimeOffset now)
+    {
         await app.SeedAsync(); // This factory verifies Mode=Memory before migrating.
         await InDb(app, async db =>
         {
@@ -615,13 +621,12 @@ public sealed class EncounterTreatmentTests
                 DurationMinutes = 30 });
             await db.SaveChangesAsync();
             db.Appointments.AddRange(
-                AppointmentAt(301, Now.AddHours(-1)),
-                AppointmentAt(302, Now.AddHours(-2), AppointmentStatus.Cancelled),
-                AppointmentAt(303, Now.AddHours(2)),
-                AppointmentAt(305, Now.AddHours(-3)));
+                AppointmentAt(301, now.AddHours(-1)),
+                AppointmentAt(302, now.AddHours(-2), AppointmentStatus.Cancelled),
+                AppointmentAt(303, now.AddHours(2)),
+                AppointmentAt(305, now.AddHours(-3)));
             await db.SaveChangesAsync();
         });
-        return app;
 
         static Appointment AppointmentAt(int id, DateTimeOffset start, AppointmentStatus status = AppointmentStatus.Confirmed)
             => new()
@@ -632,7 +637,7 @@ public sealed class EncounterTreatmentTests
             };
     }
 
-    private static async Task InDb(Factory app, Func<AppDbContext, Task> action)
+    private static async Task InDb(DoctorApiFactory app, Func<AppDbContext, Task> action)
     {
         using var scope = app.Services.CreateScope();
         await action(scope.ServiceProvider.GetRequiredService<AppDbContext>());
