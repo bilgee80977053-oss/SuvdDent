@@ -1,5 +1,16 @@
 # Development checkpoint
 
+## Booking validation · draft #125
+
+[Hosted job 156991333269](https://github.com/bilgee80977053-oss/SuvdDent/actions/runs/50863518101/job/156991333269) verified `939918044fef38828e5957476a7d048e4a5aab4c`.
+Release built with 0 warnings and 0 errors. The .NET suite recorded 790 passes, 0 failures
+and 6 opt-in skips. Two expanded HTTP cases checked the Swagger metadata for create and
+reschedule 400 responses against MVC field errors and service messages. API behavior stayed unchanged.
+Flutter analysis was clean. All 315 tests passed with 0 failures and 0 skips, including one
+new case confirming that a late availability response preserves the newer date and slot.
+Flutter runtime code stayed unchanged. This run added no Web build, loopback, browser,
+PostgreSQL or device evidence. The Phase A score and frozen #119 checklist remain unchanged.
+
 ## Phase A Platform-only clinical reads · #123
 
 [Hosted job 156758559585](https://github.com/bilgee80977053-oss/SuvdDent/actions/runs/50796190532/job/156758559585) verified `93c06adcd0880e1c8f85a80f68abaa931f12835c`.
