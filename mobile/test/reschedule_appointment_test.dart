@@ -370,6 +370,93 @@ void main() {
   );
 
   testWidgets(
+    'Late reschedule availability cannot replace a newer day and selection',
+    (tester) async {
+      final delayed = Completer<http.Response>();
+      final days = <String>[];
+      var writes = 0;
+      await openHistory(tester, (r) {
+        if (r.method != 'GET' && r.url.path != '/api/Auth/login') writes++;
+        if (r.url.path != '/api/appointments/41/reschedule-slots') {
+          return fixture.standard(r);
+        }
+        final day = r.url.queryParameters['date']!;
+        days.add(day);
+        if (days.length == 1) return delayed.future;
+        return fixture.response({
+          'date': day,
+          'timeZoneId': 'Asia/Ulaanbaatar',
+          'slots': [
+            {'startUtc': '${day}T01:30:00Z', 'endUtc': '${day}T02:00:00Z'},
+          ],
+        });
+      });
+      final move = find.widgetWithText(
+        OutlinedButton,
+        'Захиалгын цаг шилжүүлэх',
+      );
+      await tester.ensureVisible(move);
+      await tester.pumpAndSettle();
+      await tester.tap(move);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      final screen = find.byType(RescheduleAppointmentScreen);
+      RescheduleDraft draft() =>
+          tester.widget<RescheduleAppointmentScreen>(screen).draft;
+      final flow = tester.widget<RescheduleAppointmentScreen>(screen).flow;
+      expect(flow.busy, isTrue);
+      final first = days.single;
+
+      // Let the fixture timeout expire while the first response is pending.
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(flow.busy, isFalse);
+      expect(
+        find.textContaining('Боломжит цагийг ачаалж чадсангүй'),
+        findsOneWidget,
+      );
+      final change = find.widgetWithText(OutlinedButton, 'Өөр огноо сонгох');
+      await tester.scrollUntilVisible(change, 180);
+      await tap(tester, change);
+      final next = DateTime.parse(
+        '${first}T00:00:00Z',
+      ).add(const Duration(days: 1));
+      final date = next.toIso8601String().split('T').first;
+      final label = LiveLabels.date(date);
+      await tap(tester, find.byType(DropdownButtonFormField<DateTime>));
+      await tap(tester, find.text('${next.year} · $label').last);
+      await tap(tester, find.widgetWithText(FilledButton, 'Сонгох'));
+      final slot = find.widgetWithText(OutlinedButton, '09:30');
+      await tester.scrollUntilVisible(slot, 180);
+      await tap(tester, slot);
+      final selected = DateTime.parse('${date}T01:30:00Z');
+      expect(draft().selection?.startUtc, selected);
+
+      delayed.complete(
+        fixture.response({
+          'date': first,
+          'timeZoneId': 'Asia/Ulaanbaatar',
+          'slots': [],
+        }),
+      );
+      await tester.pumpAndSettle();
+      expect(days, [first, date]);
+      expect(draft().date, date);
+      expect(draft().availability?.date, date);
+      expect(draft().selection?.startUtc, selected);
+      expect(find.text('Сонгосон'), findsOneWidget);
+      expect(find.text('Энэ өдөр боломжит цаг алга.'), findsNothing);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Захиалгын дугаар: №41'), findsOneWidget);
+      expect(find.text('Баталгаажсан захиалга'), findsOneWidget);
+      expect(writes, 0);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
     'Reschedule retries the chosen day after 503 and offline without moving',
     (tester) async {
       final reads = <Uri>[];
