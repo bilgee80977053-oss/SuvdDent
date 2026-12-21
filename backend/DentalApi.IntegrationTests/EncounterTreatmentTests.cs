@@ -458,9 +458,23 @@ public sealed class EncounterTreatmentTests
     [InlineData(11)] // Patient
     [InlineData(15)] // Director
     [InlineData(16)] // Nurse
+    [InlineData(28)] // Accountant
     public async Task Addenda_discovery_is_bounded_metadata_only_deterministic_and_encounter_scoped(int deniedUserId)
     {
         using var app = await App(enabled: true);
+        if (deniedUserId == 28)
+        {
+            await InDb(app, async db =>
+            {
+                db.Users.Add(new User
+                {
+                    Id = 28, ClinicId = 101, Role = Role.Accountant, FullName = "Synthetic accountant",
+                    Email = "user28@example.invalid", IsEmailVerified = true,
+                    PasswordHash = BCrypt.Net.BCrypt.HashPassword(DentalApiFactory.Password, workFactor: 4)
+                });
+                await db.SaveChangesAsync();
+            });
+        }
         using var doctor = await app.AsAsync(13);
         using var foreign = await app.AsAsync(23, clinicId: 202);
         using var unassigned = await app.AsAsync(17);
