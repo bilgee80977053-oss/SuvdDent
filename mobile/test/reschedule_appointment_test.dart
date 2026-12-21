@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:nexora_dental_mobile/live/live_flow_controller.dart';
+import 'package:nexora_dental_mobile/live/live_presentation.dart' show LiveLabels;
 import 'package:nexora_dental_mobile/live/models.dart';
 import 'package:nexora_dental_mobile/live/reschedule_appointment_screen.dart';
 
@@ -365,6 +366,74 @@ void main() {
         expect(a.doctorName, isNull);
         expect(a.serviceName, isNull);
       }
+    },
+  );
+
+  testWidgets(
+    'Reschedule retries the chosen day after 503 and offline without moving',
+    (tester) async {
+      final reads = <Uri>[];
+      var writes = 0;
+      await openHistory(tester, (r) {
+        if (r.method != 'GET' && r.url.path != '/api/Auth/login') writes++;
+        if (r.url.path != '/api/appointments/41/reschedule-slots') {
+          return fixture.standard(r);
+        }
+        reads.add(r.url);
+        if (reads.length == 2) return fixture.response({}, 503);
+        if (reads.length == 3) throw http.ClientException('synthetic');
+        return options(r, empty: true);
+      });
+      await tap(
+        tester,
+        find.widgetWithText(OutlinedButton, 'Захиалгын цаг шилжүүлэх'),
+      );
+      final change = find.widgetWithText(OutlinedButton, 'Өөр огноо сонгох');
+      await tester.scrollUntilVisible(change, 180);
+      await tap(tester, change);
+      final picker = find.byType(DropdownButtonFormField<DateTime>);
+      final tomorrow = DateTime.parse(
+        "${reads.single.queryParameters['date']}T00:00:00Z",
+      ).add(const Duration(days: 1));
+      final date = tomorrow.toIso8601String().split('T').first;
+      final label = LiveLabels.date(date);
+      await tap(tester, picker);
+      await tap(tester, find.text('${tomorrow.year} · $label').last);
+      await tap(tester, find.widgetWithText(FilledButton, 'Сонгох'));
+
+      final error = find.textContaining('Боломжит цагийг ачаалж чадсангүй');
+      final empty = find.text('Энэ өдөр боломжит цаг алга.');
+      final refresh = find.widgetWithText(
+        OutlinedButton,
+        'Боломжит цагийг шинэчлэх',
+      );
+      final confirm = find.widgetWithText(
+        FilledButton,
+        'Шинэ цаг баталгаажуулах',
+      );
+      for (final count in [2, 3]) {
+        expect(reads, hasLength(count));
+        expect(reads.last.queryParameters['date'], date);
+        await tester.scrollUntilVisible(error, -180);
+        expect(find.text('Захиалгын дугаар: №41'), findsOneWidget);
+        expect(find.text('Баталгаажсан захиалга'), findsOneWidget);
+        expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+        await tester.scrollUntilVisible(refresh, 180);
+        expect(find.text(label), findsOneWidget);
+        expect(empty, findsNothing);
+        await tap(tester, refresh);
+      }
+      await tester.scrollUntilVisible(empty, 180);
+      expect(reads.skip(1), List.filled(3, reads[1]));
+      expect(find.text(label), findsOneWidget);
+      expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Захиалгын дугаар: №41'), findsOneWidget);
+      expect(find.text('Баталгаажсан захиалга'), findsOneWidget);
+      expect(writes, 0);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
     },
   );
 
