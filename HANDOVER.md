@@ -1,5 +1,12 @@
 # Autonomous development handover
 
+## Phase A addenda collection · #121
+
+[Hosted job 156725842605](https://github.com/bilgee80977053-oss/SuvdDent/actions/runs/50786510930/job/156725842605) verified `2891f952b7396c2d6b2782a7fcccfa7a1e14fee2`.
+Release built with 0 warnings and 0 errors. The backend suite had 789 passes, 0 failures and 6 opt-in skips.
+Patient, Director, Nurse and Accountant cases each passed once. Only the same-clinic Accountant
+403 adds evidence. Platform-only access and broader clinical permissions remain unverified.
+
 ## Dec 23 booking draft #119
 
 **Functional code review only. Full RC acceptance pending. Production NO-GO.**

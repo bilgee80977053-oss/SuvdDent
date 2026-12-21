@@ -69,13 +69,13 @@ It does not apply to middleware-only responses or govern client storage.
 | Clinic Doctor | 403 | Eligible assigned rows only | Own original on eligible assignment only, otherwise 404 |
 | Clinic Director | 403 | 403 | 403 |
 | Clinic Nurse | 403 | 403 | 403 |
-| Clinic Accountant | 403 | 403 by role guard | 403 by role guard |
+| Clinic Accountant | 403 | 403 by role guard | 403 verified for the same-clinic addenda collection in #121 |
 | System / Platform identity alone | Separate authentication scheme | No Clinic Doctor authority | No Clinic Doctor authority |
 | Anonymous | 401 | 401 | 401 |
 | Receptionist | Undefined | Undefined | Undefined |
 
-These are controller rules for valid requests. Platform-only and Accountant clinical
-cases are source review here. No reception or delegation policy is implied.
+These are controller rules for valid requests. Platform-only and other Accountant clinical
+cases remain source review only. No reception or delegation policy is implied.
 
 - [Booking evidence](../../backend/APPOINTMENT_AUTHORIZATION.md) covers AppointmentsController
   and AppointmentApiTests. Booking ownership gives no clinical read right.
@@ -92,9 +92,11 @@ cases are source review here. No reception or delegation policy is implied.
   before scope, requires original authorship, and commits HistoryRead before
   releasing requestId and signedUtc per item. Storage failure returns 503.
   EncounterTreatmentTests.Addenda_discovery_* covers pagination and audit failure.
-  New denial assertions check anonymous, patient owner, Director, Nurse, unassigned
+  Denial assertions check anonymous, patient owner, Director, Nurse, Accountant, unassigned
   and foreign doctors against populated data, including hidden references, retained
-  addenda and zero HistoryRead events before successful reads. Execution pending.
+  addenda and zero HistoryRead events before successful reads.
+  [Hosted job 156725842605](https://github.com/bilgee80977053-oss/SuvdDent/actions/runs/50786510930/job/156725842605) verified #121 at `2891f952b7396c2d6b2782a7fcccfa7a1e14fee2`.
+  Only the Accountant collection denial adds evidence.
   These separate fixtures do not verify an end-to-end booking transition.
 
 One person working across distinct clinics is a separate product decision.
