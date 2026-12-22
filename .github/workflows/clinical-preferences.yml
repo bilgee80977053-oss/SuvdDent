@@ -1,0 +1,115 @@
+name: Clinical read schemas and notification preference recovery
+run-name: Test candidate 4bd1e0456032f939863a2a9a6c464bc81085f2ca
+
+on:
+  pull_request:
+    branches: [review/clinical-preferences-131]
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    # This stacked PR supplies the workflow. Test only the test candidate.
+    if: >-
+      github.repository == 'bilgee80977053-oss/SuvdDent' &&
+      github.event.repository.private == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'ci/clinical-preferences-131' &&
+      github.event.pull_request.base.sha == '4bd1e0456032f939863a2a9a6c464bc81085f2ca' &&
+      github.base_ref == 'review/clinical-preferences-131'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      EXPECTED_SHA: 4bd1e0456032f939863a2a9a6c464bc81085f2ca
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 5
+          persist-credentials: false
+      # The event base SHA can be stale. Check both actual PR parents before running any candidate code.
+      - name: Require exact test candidate and workflow head, then detach at reviewed base
+        shell: bash
+        env:
+          REVIEW_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git show -s --format=%P HEAD)" = "$EXPECTED_SHA $REVIEW_HEAD"
+          test "$(git show -s --format=%P "$REVIEW_HEAD")" = "$EXPECTED_SHA"
+          test "$(git show -s --format=%P "$EXPECTED_SHA")" = "303b27771fc234442ff923cbbe2fc83d665188b3"
+          test "$(git show -s --format=%P 303b27771fc234442ff923cbbe2fc83d665188b3)" = "d60fe74cf78d0716c98e7143aa70b0df1caa6db2"
+          test "$(git diff --name-only d60fe74cf78d0716c98e7143aa70b0df1caa6db2 303b27771fc234442ff923cbbe2fc83d665188b3)" = "$(printf '%s\n' backend/DentalApi.IntegrationTests/AssignedEncounterAcceptanceTests.cs backend/DentalApi.IntegrationTests/ClinicalReadContract.cs backend/DentalApi.IntegrationTests/EncounterTreatmentTests.cs backend/DentalApi.IntegrationTests/StructuredProcedureDraftTests.cs backend/DentalApi/Controllers/AssignedEncounterAcceptanceController.cs backend/DentalApi/Controllers/EncounterTreatmentController.cs backend/DentalApi/Controllers/PatientHistoryAcceptanceController.cs backend/DentalApi/Controllers/PerformedProcedureAcceptanceController.cs)"
+          test "$(git diff --name-only 303b27771fc234442ff923cbbe2fc83d665188b3 "$EXPECTED_SHA")" = "$(printf '%s\n' mobile/lib/live/notification_settings_screen.dart mobile/test/notification_preferences_test.dart)"
+          git diff --check d60fe74cf78d0716c98e7143aa70b0df1caa6db2 "$EXPECTED_SHA"
+          test "$(git diff --name-only "$EXPECTED_SHA" "$REVIEW_HEAD")" = ".github/workflows/clinical-preferences.yml"
+          git diff --check "$EXPECTED_SHA" "$REVIEW_HEAD"
+          git checkout --detach "$EXPECTED_SHA"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: '10.0.405'
+      - name: Run offline backend regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          if [[ -v NEXORA_PG_TEST_CONNECTION || -v PGPASSWORD || -v SUVDDENT_CLOUD_CI_PG || -v SUVDDENT_REHEARSAL_SOCKET || -v SUVDDENT_FLUTTER_TOOL || -v SUVDDENT_E2E_FLUTTER ]]; then
+            exit 1
+          fi
+          dotnet build backend/NexoraDental.sln -c Release
+          dotnet test backend/NexoraDental.sln --no-build --logger trx --results-directory "$RUNNER_TEMP/backend-results" -c Release --filter 'Category!=PostgreSqlIntegration&Category!=PostgreSqlConcurrency'
+      - name: Verify six clinical read methods in the backend TRX
+        shell: python
+        run: |
+          import os
+          import xml.etree.ElementTree as ET
+          from collections import Counter
+          from pathlib import Path
+
+          results = Path(os.environ["RUNNER_TEMP"]) / "backend-results"
+          rows = [row for path in results.glob("*.trx")
+                  for row in ET.parse(path).iterfind(".//{*}UnitTestResult")]
+          for case in (
+              "DentalApi.IntegrationTests.StructuredProcedureDraftTests.Assigned_encounter_list_releases_only_bounded_audited_booked_encounters",
+              "DentalApi.IntegrationTests.EncounterTreatmentTests.Only_assigned_active_clinician_can_sign_and_read_one_bounded_audited_note",
+              "DentalApi.IntegrationTests.EncounterTreatmentTests.Addenda_preserve_original_and_exact_replay_does_not_add_an_event",
+              "DentalApi.IntegrationTests.EncounterTreatmentTests.Addenda_discovery_is_bounded_metadata_only_deterministic_and_encounter_scoped(deniedUserId: 11)",
+              "DentalApi.IntegrationTests.EncounterTreatmentTests.Addenda_discovery_is_bounded_metadata_only_deterministic_and_encounter_scoped(deniedUserId: 15)",
+              "DentalApi.IntegrationTests.EncounterTreatmentTests.Addenda_discovery_is_bounded_metadata_only_deterministic_and_encounter_scoped(deniedUserId: 16)",
+              "DentalApi.IntegrationTests.EncounterTreatmentTests.Addenda_discovery_is_bounded_metadata_only_deterministic_and_encounter_scoped(deniedUserId: 28)",
+              "DentalApi.IntegrationTests.StructuredProcedureDraftTests.Performed_HTTP_pages_only_current_assigned_doctors_signed_items_and_audits_each_page",
+              "DentalApi.IntegrationTests.StructuredProcedureDraftTests.Patient_history_is_opt_in_bounded_to_same_patient_and_audits_released_visits",
+          ):
+              if [row.get("outcome") for row in rows if row.get("testName") == case] != ["Passed"]:
+                  raise SystemExit(f"Expected one pass for {case}")
+          counts = Counter(row.get("outcome") for row in rows)
+          print(f"::notice::Backend TRX including nine clinical read cases {dict(counts)}")
+          if counts != {"Passed": 790, "NotExecuted": 6}:
+              raise SystemExit("Expected 790 passes and six opt-in skips")
+      - name: Verify exact candidate and install pinned Flutter
+        shell: bash
+        env:
+          FLUTTER_REVISION: abaf9c523780a608bd46686fd5e53740a07077f8
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          sdk="$RUNNER_TEMP/flutter-sdk"
+          git init "$sdk"
+          git -C "$sdk" remote add origin https://github.com/flutter/flutter.git
+          git -C "$sdk" fetch --depth=1 origin refs/tags/3.47.7:refs/tags/3.47.7
+          git -C "$sdk" checkout --detach "$FLUTTER_REVISION"
+          test "$(git -C "$sdk" rev-parse 'refs/tags/3.47.7^{commit}')" = "$FLUTTER_REVISION"
+          echo "$sdk/bin" >> "$GITHUB_PATH"
+      - name: Analyze and run Flutter widget tests
+        working-directory: mobile
+        shell: bash
+        run: |
+          set -euo pipefail
+          flutter pub get --enforce-lockfile
+          flutter analyze --no-pub
+          flutter test --no-pub --reporter expanded | tee "$RUNNER_TEMP/full.log"
+          awk 'NF {last=$0} END {exit !(last ~ /[[:space:]][+]316: All tests passed![[:space:]]*$/)}' "$RUNNER_TEMP/full.log"
+          echo "::notice::Flutter full suite passed=316 failed=0 skipped=0"
+          test "$(grep -Fc 'notification_preferences_test.dart: Offline refresh shows unknown consent until a read restores saved values' "$RUNNER_TEMP/full.log")" = 1
