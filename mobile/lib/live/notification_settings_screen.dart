@@ -43,6 +43,7 @@ class _NotificationSettingsScreenState
     final validSession =
         originalSession != null && flow.session == originalSession;
     final preferences = validSession ? flow.notificationPreferences : null;
+    final readFailed = preferences == null && !flow.busy && flow.error != null;
     final editable = validSession && preferences != null && !flow.busy;
     final functional = flow.api.settings.usesMidnightUi;
     final demo = flow.api.settings.isPublicDemo;
@@ -75,15 +76,16 @@ class _NotificationSettingsScreenState
                           const LinearProgressIndicator(),
                           const Text('Тохиргоог боловсруулж байна…'),
                         ],
-                        SwitchListTile(
-                          secondary: const Icon(Icons.mail_outline_rounded),
-                          title: const Text('Имэйл мэдэгдэл авах зөвшөөрөл'),
-                          value: preferences != null && flow.emailConsent,
-                          onChanged: editable
-                              ? (v) => flow.changeNotificationConsent(email: v)
-                              : null,
-                        ),
-                        if (!functional)
+                        if (!readFailed)
+                          SwitchListTile(
+                            secondary: const Icon(Icons.mail_outline_rounded),
+                            title: const Text('Имэйл мэдэгдэл авах зөвшөөрөл'),
+                            value: preferences != null && flow.emailConsent,
+                            onChanged: editable
+                                ? (v) => flow.changeNotificationConsent(email: v)
+                                : null,
+                          ),
+                        if (!readFailed && !functional)
                           SwitchListTile(
                             secondary: const Icon(Icons.sms_outlined),
                             title: const Text('SMS мэдэгдэл авах зөвшөөрөл'),
@@ -102,24 +104,33 @@ class _NotificationSettingsScreenState
                           const Text(
                             'Утасны дугаар баталгаажаагүй тул SMS илгээгдэхгүй. Утас баталгаажуулах үйлдэл одоогоор аппад байхгүй.',
                           ),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 16),
-                          child: Text(
-                            demo
-                                ? 'Тохиргоогоо хадгалаад буцна уу.'
-                                : functional
-                                ? 'Зөвшөөрөл нь таны имэйл хаягийг баталгаажуулахгүй. '
-                                      'Захиалга хийхээс өмнө хадгална уу. '
-                                      'Мэдэгдэл илгээхэд баталгаажсан имэйл болон ажиллаж буй имэйл үйлчилгээ шаардлагатай.'
-                                : 'Зөвшөөрөл нь холбоо барих мэдээллийг баталгаажуулахгүй. Мэдэгдэл илгээхэд баталгаажсан хаяг, дугаар болон ажиллаж буй илгээх үйлчилгээ шаардлагатай.',
+                        if (readFailed)
+                          Semantics(
+                            liveRegion: true,
+                            child: const Text(
+                              'Мэдэгдлийн тохиргоог уншиж чадсангүй. '
+                              'Одоогийн зөвшөөрлөө харахын тулд тохиргоог шинэчилнэ үү.',
+                            ),
+                          )
+                        else
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 16),
+                            child: Text(
+                              demo
+                                  ? 'Тохиргоогоо хадгалаад буцна уу.'
+                                  : functional
+                                  ? 'Зөвшөөрөл нь таны имэйл хаягийг баталгаажуулахгүй. '
+                                        'Захиалга хийхээс өмнө хадгална уу. '
+                                        'Мэдэгдэл илгээхэд баталгаажсан имэйл болон ажиллаж буй имэйл үйлчилгээ шаардлагатай.'
+                                  : 'Зөвшөөрөл нь холбоо барих мэдээллийг баталгаажуулахгүй. Мэдэгдэл илгээхэд баталгаажсан хаяг, дугаар болон ажиллаж буй илгээх үйлчилгээ шаардлагатай.',
+                            ),
                           ),
-                        ),
                         if (flow.notice != null)
                           Semantics(
                             liveRegion: true,
                             child: Text(flow.notice!),
                           ),
-                        if (flow.error != null)
+                        if (!readFailed && flow.error != null)
                           Semantics(
                             liveRegion: true,
                             child: Text(
