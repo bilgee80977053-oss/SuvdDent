@@ -1,5 +1,14 @@
 # Development checkpoint
 
+## Private scheduling reads · draft #129
+
+[Hosted job 157221628313](https://github.com/bilgee80977053-oss/SuvdDent/actions/runs/50930569813/job/157221628313) verified `d09259bcc7dae622677ea8ff79f6b23a07f3cfbe`.
+Release built with 0 warnings and 0 errors. The backend suite recorded 790 passes, 0 failures
+and 6 opt-in skips. Two expanded existing tests each passed once, checking JSON, `no-store`
+and Swagger 200 schemas for the Director’s doctor services GET and the Patient’s own
+availability GET. Authorization and writes stayed unchanged. This run added no Flutter
+or PostgreSQL evidence. Frozen RC #119 and the Phase A score remain unchanged.
+
 ## Doctor self-profile · draft #127
 
 [Hosted job 157112023526](https://github.com/bilgee80977053-oss/SuvdDent/actions/runs/50898328241/job/157112023526) verified `d3de9c867806664b49832903d009c16eb750aa34`.
