@@ -244,6 +244,48 @@ void main() {
     },
   );
 
+  testWidgets(
+    'Offline refresh shows unknown consent until a read restores saved values',
+    (tester) async {
+      final methods = <String>[];
+      final flow = await controller((r) {
+        if (r.url.path != path) return fixture.standard(r);
+        methods.add(r.method);
+        if (methods.length == 2) throw http.ClientException('synthetic');
+        return fixture.response(preferences(email: true));
+      });
+      addTearDown(flow.dispose);
+      await tester.pumpWidget(
+        MaterialApp(home: NotificationSettingsScreen(flow: flow)),
+      );
+      await tester.pumpAndSettle();
+      final switches = find.byType(SwitchListTile);
+      final failure = find.textContaining('Мэдэгдлийн тохиргоог уншиж чадсангүй');
+      final save = find.widgetWithText(FilledButton, 'Тохиргоо хадгалах');
+      Future<void> refresh() async {
+        final button = find.widgetWithText(OutlinedButton, 'Тохиргоог шинэчлэх');
+        await tester.ensureVisible(button);
+        await tester.pumpAndSettle();
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+      }
+
+      expect(tester.widget<SwitchListTile>(switches.first).value, isTrue);
+      await refresh();
+      expect(methods, ['GET', 'GET']);
+      expect(failure, findsOneWidget);
+      expect(switches, findsNothing);
+      expect(tester.widget<FilledButton>(save).onPressed, isNull);
+      await refresh();
+      expect(methods, ['GET', 'GET', 'GET']);
+      expect(failure, findsNothing);
+      expect(tester.widget<SwitchListTile>(switches.first).value, isTrue);
+      expect(tester.widget<SwitchListTile>(switches.last).value, isFalse);
+      expect(tester.widget<FilledButton>(save).onPressed, isNotNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   testWidgets('loading disables switches and save, errors permit refresh', (
     tester,
   ) async {
