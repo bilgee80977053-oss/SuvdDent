@@ -1,5 +1,14 @@
 # Autonomous development handover
 
+## Private patient reads · draft #131
+
+[Hosted job 157318212847](https://github.com/bilgee80977053-oss/SuvdDent/actions/runs/50959504109/job/157318212847) verified `d60fe74cf78d0716c98e7143aa70b0df1caa6db2`.
+Release built with 0 warnings and 0 errors. The backend suite recorded 790 passes, 0 failures
+and 6 opt-in skips. All three expanded existing cases passed once each. Swagger now declares
+`NotificationPreferencesResponse`, `AppointmentStatusNotices` and `EstimateResponse`.
+Only the preferences GET needed `no-store`. Payment and email behavior stayed unchanged.
+This run added no Flutter or PostgreSQL evidence. Frozen RC #119 and the Phase A score remain unchanged.
+
 ## Private scheduling reads · draft #129
 
 [Hosted job 157221628313](https://github.com/bilgee80977053-oss/SuvdDent/actions/runs/50930569813/job/157221628313) verified `d09259bcc7dae622677ea8ff79f6b23a07f3cfbe`.
