@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using DentalApi.Clinical;
 using DentalApi.Data;
 using DentalApi.Models;
 using Microsoft.AspNetCore.Hosting;
@@ -71,6 +72,7 @@ public sealed partial class StructuredProcedureDraftTests
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             Assert.True(response.Headers.CacheControl?.NoStore);
             var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+            ClinicalReadContract.AssertMatches<AssignedEncounterPage>(app.Services, "assigned", json);
             Assert.Equal(3, json.EnumerateObject().Count());
             Assert.Equal(page, json.GetProperty("page").GetInt32());
             Assert.Equal(2, json.GetProperty("pageSize").GetInt32());

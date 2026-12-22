@@ -14,6 +14,7 @@ public sealed class AssignedEncounterAcceptanceController(
     IConfiguration configuration, IWebHostEnvironment environment, AppDbContext db) : ControllerBase
 {
     [HttpGet]
+    [ProducesResponseType<AssignedEncounterPage>(StatusCodes.Status200OK)]
     public async Task<IActionResult> List(CancellationToken token,
         [FromQuery] string? from, [FromQuery] string? until, [FromQuery] int page = 1, [FromQuery] int pageSize = 10)
     {

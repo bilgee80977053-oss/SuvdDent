@@ -4,6 +4,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using DentalApi.Controllers;
+using DentalApi.Services;
 using DentalApi.Data;
 using DentalApi.Models;
 using Microsoft.AspNetCore.Hosting;
@@ -111,6 +112,7 @@ public sealed class EncounterTreatmentTests
         Assert.Equal(HttpStatusCode.OK, read.StatusCode);
         Assert.True(read.Headers.CacheControl?.NoStore);
         var json = await read.Content.ReadFromJsonAsync<JsonElement>();
+        ClinicalReadContract.AssertMatches<EncounterTreatmentNote>(app.Services, "{appointmentId}/treatment", json);
         Assert.Equal(Note, json.GetProperty("note").GetString());
         Assert.Equal(301, json.GetProperty("appointmentId").GetInt32());
         Assert.Equal(Now, json.GetProperty("signedUtc").GetDateTimeOffset());
@@ -320,6 +322,7 @@ public sealed class EncounterTreatmentTests
         Assert.Equal(HttpStatusCode.OK, read.StatusCode);
         Assert.True(read.Headers.CacheControl?.NoStore);
         var responseJson = await read.Content.ReadFromJsonAsync<JsonElement>();
+        ClinicalReadContract.AssertMatches<EncounterTreatmentAddendum>(app.Services, "{appointmentId}/treatment/addenda/{requestId}", responseJson);
         Assert.Equal(first, responseJson.GetProperty("note").GetString());
         Assert.Equal(key, responseJson.GetProperty("requestId").GetGuid());
         Assert.Equal(3, responseJson.EnumerateObject().Count());
@@ -549,6 +552,7 @@ public sealed class EncounterTreatmentTests
             var body = await response.Content.ReadAsStringAsync();
             Assert.DoesNotContain("Synthetic hidden addendum", body);
             var json = JsonSerializer.Deserialize<JsonElement>(body);
+            ClinicalReadContract.AssertMatches<EncounterAddendaPage>(app.Services, "{appointmentId}/treatment/addenda", json);
             Assert.Equal(page, json.GetProperty("page").GetInt32());
             Assert.Equal(2, json.GetProperty("pageSize").GetInt32());
             Assert.Equal(hasMore, json.GetProperty("hasMore").GetBoolean());

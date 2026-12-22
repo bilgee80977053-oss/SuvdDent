@@ -25,6 +25,7 @@ public sealed class PerformedProcedureAcceptanceController(
         PerformedProcedureService.IsTestingMemorySqlite(environment, db);
 
     [HttpGet]
+    [ProducesResponseType<PerformedProcedurePage>(StatusCodes.Status200OK)]
     public async Task<IActionResult> List(int appointmentId, CancellationToken token,
         [FromQuery] int page = 1, [FromQuery] int pageSize = 20)
     {

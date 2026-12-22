@@ -547,6 +547,7 @@ public sealed partial class StructuredProcedureDraftTests
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             Assert.True(response.Headers.CacheControl?.NoStore);
             var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+            ClinicalReadContract.AssertMatches<PerformedProcedurePage>(app.Services, "{appointmentId}/performed-procedures", body);
             Assert.Equal(4, body.EnumerateObject().Count());
             Assert.Equal(page, body.GetProperty("page").GetInt32());
             Assert.Equal(1, body.GetProperty("pageSize").GetInt32());
@@ -665,6 +666,7 @@ public sealed partial class StructuredProcedureDraftTests
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             Assert.True(response.Headers.CacheControl?.NoStore);
             var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+            ClinicalReadContract.AssertMatches<PatientHistoryPage>(app.Services, "{appointmentId}/patient-history", json);
             Assert.Equal(4, json.EnumerateObject().Count());
             Assert.Equal(more, json.GetProperty("hasMore").GetBoolean());
             var items = json.GetProperty("items").EnumerateArray().ToArray();

@@ -69,6 +69,7 @@ public sealed class EncounterTreatmentController(
     }
 
     [HttpGet]
+    [ProducesResponseType<EncounterTreatmentNote>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Read(int appointmentId, CancellationToken token)
     {
         if (!Enabled)
@@ -104,6 +105,7 @@ public sealed class EncounterTreatmentController(
     }
 
     [HttpGet("addenda/{requestId:guid}")]
+    [ProducesResponseType<EncounterTreatmentAddendum>(StatusCodes.Status200OK)]
     public async Task<IActionResult> ReadAddendum(int appointmentId, Guid requestId, CancellationToken token)
     {
         if (!Enabled)
@@ -119,6 +121,7 @@ public sealed class EncounterTreatmentController(
     }
 
     [HttpGet("addenda")]
+    [ProducesResponseType<EncounterAddendaPage>(StatusCodes.Status200OK)]
     public async Task<IActionResult> ListAddenda(
         int appointmentId, CancellationToken token, [FromQuery] int page = 1, [FromQuery] int pageSize = 20)
     {

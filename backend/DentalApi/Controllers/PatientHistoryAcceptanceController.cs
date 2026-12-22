@@ -14,6 +14,7 @@ public sealed class PatientHistoryAcceptanceController(
     IConfiguration configuration, IWebHostEnvironment environment, AppDbContext db) : ControllerBase
 {
     [HttpGet]
+    [ProducesResponseType<PatientHistoryPage>(StatusCodes.Status200OK)]
     public async Task<IActionResult> List(int appointmentId, CancellationToken token,
         [FromQuery] string? from, [FromQuery] string? until, [FromQuery] int page = 1, [FromQuery] int pageSize = 10)
     {
