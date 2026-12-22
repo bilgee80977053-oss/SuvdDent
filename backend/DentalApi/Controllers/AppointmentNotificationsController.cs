@@ -1,3 +1,4 @@
+using DentalApi.Contracts;
 using DentalApi.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -9,6 +10,7 @@ namespace DentalApi.Controllers;
 public sealed class AppointmentNotificationsController(AppointmentService appointments) : ControllerBase
 {
     [HttpGet("me")]
+    [ProducesResponseType<AppointmentStatusNotices>(StatusCodes.Status200OK)]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<IActionResult> Mine(CancellationToken cancellationToken)
         => Ok(await appointments.ReadStatusNotices(

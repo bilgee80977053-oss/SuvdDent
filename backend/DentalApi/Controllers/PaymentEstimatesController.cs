@@ -34,6 +34,7 @@ public sealed class PaymentEstimatesController(AppDbContext db, EmailService ema
         string ReceiptState);
 
     [HttpGet]
+    [ProducesResponseType<EstimateResponse>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Get(int appointmentId, CancellationToken cancellationToken)
     {
         if (appointmentId <= 0)

@@ -6,6 +6,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using DentalApi.Contracts;
+using DentalApi.Controllers;
 using DentalApi.Data;
 using DentalApi.Models;
 using DentalApi.Services;
@@ -238,6 +239,18 @@ public sealed class AppointmentApiTests
         Assert.NotNull(result.Headers.Location);
         return (await result.Content.ReadFromJsonAsync<AppointmentResponse>())!;
     }
+    private static void AssertPatientReadSchema<T>(IServiceProvider services, string path, JsonElement body)
+    {
+        using var scope = services.CreateScope();
+        var document = scope.ServiceProvider.GetRequiredService<ISwaggerProvider>().GetSwagger("v1");
+        var ok = document.Paths[path].Operations![HttpMethod.Get].Responses!["200"];
+        var schema = Assert.IsType<OpenApiSchemaReference>(ok.Content!["application/json"].Schema);
+        Assert.Equal(typeof(T).Name, schema.Reference.Id);
+        var fields = document.Components!.Schemas![typeof(T).Name].Properties!.Keys;
+        Assert.Equal(fields.Order(StringComparer.Ordinal),
+            body.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
+    }
+
     private const string NoticesUrl = "/api/appointment-notifications/me";
 
     private static Appointment NoticeFixture(int clinic, int patient, int doctor, int service,
@@ -282,6 +295,7 @@ public sealed class AppointmentApiTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.True(response.Headers.CacheControl!.NoStore);
         var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+        AssertPatientReadSchema<AppointmentStatusNotices>(app.Services, NoticesUrl, json);
         Assert.Equal(new[] { "items" }, json.EnumerateObject().Select(x => x.Name));
         var item = Assert.Single(json.GetProperty("items").EnumerateArray());
         Assert.Equal(new[] { "appointmentId", "appointmentStartUtc", "clinicTimeZoneId", "kind" },
@@ -459,6 +473,8 @@ public sealed class AppointmentApiTests
         Assert.Equal(HttpStatusCode.OK, estimate.StatusCode);
         Assert.True(estimate.Headers.CacheControl?.NoStore);
         var payload = await estimate.Content.ReadFromJsonAsync<JsonElement>();
+        AssertPatientReadSchema<PaymentEstimatesController.EstimateResponse>(
+            app.Services, $"{Url}/{{appointmentId}}/payment-estimate", payload);
         Assert.Equal(new[]
         {
             "appointmentId", "currency", "isFinalAmount", "maxPriceMnt", "minPriceMnt",
