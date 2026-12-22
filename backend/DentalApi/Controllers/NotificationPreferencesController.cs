@@ -13,6 +13,8 @@ public sealed class NotificationPreferencesController(NotificationPreferenceServ
     private int UserId => int.Parse(User.FindFirst("userId")!.Value);
 
     [HttpGet]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType<NotificationPreferencesResponse>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Get(CancellationToken ct)
     {
         var result = await preferences.Read(ClinicId, UserId, ct);

@@ -1,10 +1,13 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using DentalApi.Contracts;
 using DentalApi.Data;
 using DentalApi.Models;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.OpenApi;
+using Swashbuckle.AspNetCore.Swagger;
 using Xunit;
 
 namespace DentalApi.IntegrationTests;
@@ -29,9 +32,20 @@ public sealed class NotificationPreferenceApiTests
     public async Task Missing_preferences_default_false_without_inserting_and_contacts_are_separate()
     {
         using var app = await App(); using var client = await app.AsAsync(11);
-        var result = await client.GetFromJsonAsync<NotificationPreferencesResponse>(Url);
+        using var response = await client.GetAsync(Url);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(new[] { "emailEnabled", "isEmailVerified", "isPhoneVerified", "smsEnabled" },
+            body.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
+        var result = body.Deserialize<NotificationPreferencesResponse>(JsonSerializerOptions.Web);
         Assert.Equal(new(false, false, true, false), result);
         using var scope = app.Services.CreateScope();
+        var document = scope.ServiceProvider.GetRequiredService<ISwaggerProvider>().GetSwagger("v1");
+        var ok = document.Paths[Url].Operations![HttpMethod.Get].Responses!["200"];
+        var schema = Assert.IsType<OpenApiSchemaReference>(ok.Content!["application/json"].Schema);
+        Assert.Equal(nameof(NotificationPreferencesResponse), schema.Reference.Id);
         Assert.Empty(await scope.ServiceProvider.GetRequiredService<AppDbContext>().Set<NotificationPreference>().ToArrayAsync());
     }
 
