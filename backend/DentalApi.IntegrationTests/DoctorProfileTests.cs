@@ -26,6 +26,33 @@ public sealed class DoctorProfileTests
     }
 
     [Fact]
+    public async Task Director_profile_requires_explicit_publication_and_activation()
+    {
+        using var app = new DoctorApiFactory();
+        await app.SeedAsync();
+        using var director = await app.AsAsync(15);
+        const string path = "/api/admin/Doctors/31";
+        var current = await ReadAsync(director, path);
+        Assert.True(current.IsPublished && current.IsActive);
+        var before = await app.SnapshotAsync(101);
+        using var missingActive = await director.PutAsJsonAsync(path,
+            new { current.Version, profile = Details(), isPublished = true });
+        using var missingPublished = await director.PutAsJsonAsync(path,
+            new { current.Version, profile = Details(), isActive = true });
+        Assert.Equal(HttpStatusCode.BadRequest, missingActive.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, missingPublished.StatusCode);
+        Assert.Equal(before, await app.SnapshotAsync(101));
+
+        using var saved = await director.PutAsJsonAsync(path,
+            new ManageDoctorRequest(current.Version, Details(), false, false));
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        var updated = await ReadAsync(director, path);
+        Assert.False(updated.IsPublished);
+        Assert.False(updated.IsActive);
+        Assert.NotEqual(current.Version, updated.Version);
+    }
+
+    [Fact]
     public async Task Catalog_exposes_only_own_active_published_doctors_without_private_fields()
     {
         using var app = new DoctorApiFactory();
@@ -268,6 +295,43 @@ public sealed class DoctorProfileTests
         Assert.Equal(HttpStatusCode.OK, cleared.StatusCode);
         Assert.Empty((await cleared.Content.ReadFromJsonAsync<DoctorResponse>())!.WorkingHours);
         Assert.Equal(beforeB, await app.SnapshotAsync(202));
+    }
+
+    [Fact]
+    public async Task Working_hours_require_explicit_fields_but_accept_sunday_midnight()
+    {
+        using var app = new DoctorApiFactory();
+        await app.SeedAsync();
+        using var doctor = await app.AsAsync(13);
+        using var director = await app.AsAsync(15);
+        const string own = "/api/Doctors/me/working-hours";
+        const string admin = "/api/admin/Doctors/31";
+        var profile = await ReadAsync(doctor, "/api/Doctors/me");
+        var before = await app.SnapshotAsync(101);
+        using var missingDay = await doctor.PutAsJsonAsync(own, new
+        {
+            profile.Version, intervals = new[] { new { startMinute = 540, endMinute = 720 } }
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, missingDay.StatusCode);
+        using var missingStart = await director.PutAsJsonAsync(admin + "/working-hours", new
+        {
+            profile.Version, intervals = new[] { new { dayOfWeek = 1, endMinute = 720 } }
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, missingStart.StatusCode);
+        using var incomplete = await director.PutAsJsonAsync(admin + "/profile-and-hours", new
+        {
+            profile.Version, profile = Details(), profile.IsActive, profile.IsPublished,
+            intervals = new[] { new { dayOfWeek = 1, startMinute = 540 } }
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, incomplete.StatusCode);
+        Assert.Equal(before, await app.SnapshotAsync(101));
+
+        var hours = new WorkingHoursInput[] { new(0, 0, 60) };
+        using var saved = await doctor.PutAsJsonAsync(own, new UpdateWorkingHoursRequest(profile.Version, hours));
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        var current = await ReadAsync(director, admin);
+        Assert.Equal(hours, current.WorkingHours);
+        Assert.NotEqual(profile.Version, current.Version);
     }
 
     [Theory]

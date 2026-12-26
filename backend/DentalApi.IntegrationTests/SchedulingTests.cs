@@ -106,6 +106,42 @@ public sealed class SchedulingTests
     }
 
     [Fact]
+    public async Task Director_service_buffers_require_explicit_minutes_and_allow_zero()
+    {
+        using var app = await App();
+        using var director = await app.AsAsync(15);
+        var original = await Get<DoctorServicesResponse>(director, ServicesUrl);
+        using var setup = await director.PutAsJsonAsync(ServicesUrl,
+            new UpdateDoctorServicesRequest(original.Version, [Service()]));
+        Assert.Equal(HttpStatusCode.OK, setup.StatusCode);
+        var current = await Get<DoctorServicesResponse>(director, ServicesUrl);
+        Assert.Equal(Service(), Assert.Single(current.Services));
+        using var missingBefore = await director.PutAsJsonAsync(ServicesUrl, new
+        {
+            current.Version, services = new[] { new { serviceId = 51, durationMinutes = 30, bufferAfterMinutes = 10 } }
+        });
+        using var missingAfter = await director.PutAsJsonAsync(ServicesUrl, new
+        {
+            current.Version, services = new[] { new { serviceId = 51, durationMinutes = 30, bufferBeforeMinutes = 5 } }
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, missingBefore.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, missingAfter.StatusCode);
+        var unchanged = await Get<DoctorServicesResponse>(director, ServicesUrl);
+        Assert.Equal(current.Version, unchanged.Version);
+        Assert.Equal(current.Services, unchanged.Services);
+
+        using var saved = await director.PutAsJsonAsync(ServicesUrl, new
+        {
+            current.Version,
+            services = new[] { new { serviceId = 51, durationMinutes = 30, bufferBeforeMinutes = 0, bufferAfterMinutes = 0 } }
+        });
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        var updated = await Get<DoctorServicesResponse>(director, ServicesUrl);
+        Assert.Equal(new DoctorServiceInput(51, 30, 0, 0, true), Assert.Single(updated.Services));
+        Assert.NotEqual(current.Version, updated.Version);
+    }
+
+    [Fact]
     public async Task Director_manages_services_with_shared_profile_version_and_preserves_ids()
     {
         using var app = await App();
