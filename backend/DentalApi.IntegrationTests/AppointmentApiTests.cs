@@ -1049,6 +1049,48 @@ public sealed class AppointmentApiTests
         await Drain(app); Assert.Equal(2, app.Sms.Sent.Count);
     }
 
+    private sealed class ReminderBoundaryClock(DateTimeOffset scan, DateTimeOffset dispatch) : TimeProvider
+    {
+        private bool _scanned;
+        public override DateTimeOffset GetUtcNow()
+        {
+            if (_scanned) return dispatch;
+            _scanned = true;
+            return scan;
+        }
+    }
+
+    [Fact]
+    public async Task Reminder_retry_crossing_start_during_processing_is_suppressed_without_another_attempt()
+    {
+        using var app = await App();
+        using var client = await app.AsAsync(11);
+        var booked = await Book(client);
+        await Drain(app);
+        Assert.Single(app.Sms.Sent);
+
+        app.Sms.Fail = true;
+        app.Time.Now = booked.StartUtc.AddHours(-24);
+        await Drain(app);
+        var pending = Assert.Single(await Outbox(app), x => x.Event == NotificationEvent.Reminder);
+        Assert.Equal(NotificationState.Pending, pending.State);
+        Assert.Equal(1, pending.Attempts);
+        var key = pending.Id.ToString("N");
+        Assert.Single(app.Sms.AttemptKeys, k => k == key);
+
+        app.Sms.Fail = false;
+        using var scope = app.Services.CreateScope();
+        var processor = new NotificationProcessor(scope.ServiceProvider.GetRequiredService<AppDbContext>(),
+            new ReminderBoundaryClock(booked.StartUtc.AddTicks(-1), booked.StartUtc), app.Mail, app.Sms);
+        Assert.True(await processor.ProcessOneAsync());
+        var suppressed = Assert.Single(await Outbox(app), x => x.Id == pending.Id);
+        Assert.Equal(NotificationState.Suppressed, suppressed.State);
+        Assert.Equal(1, suppressed.Attempts);
+        Assert.Null(suppressed.SentUtcTicks);
+        Assert.Single(app.Sms.AttemptKeys, k => k == key);
+        Assert.Single(app.Sms.Sent);
+    }
+
     [Fact]
     public async Task Overdue_reminder_is_suppressed_after_appointment_starts()
     {
