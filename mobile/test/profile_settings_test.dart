@@ -98,6 +98,53 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('Profile reload preserves edits on cancel and read failure without PUT',
+      (tester) async {
+    final calls = <String>[];
+    final flow = LiveFlowController(fixture.makeApi((r) {
+      if (r.url.path != '/api/Patients/me') return fixture.standard(r);
+      calls.add(r.method);
+      if (calls.length == 2) return fixture.response({}, 503);
+      return fixture.response({
+        ...fixture.profileJson,
+        'dateOfBirth': '2000-01-02T00:00:00',
+        'address': calls.length == 1 ? 'Synthetic A' : 'Synthetic B',
+      });
+    }));
+    addTearDown(flow.dispose);
+    await flow.login('synthetic@example.invalid', 'synthetic-password');
+    await flow.loadProfile();
+    await tester.pumpWidget(MaterialApp(home: ProfileSettingsScreen(flow: flow)));
+    Future<void> tap(String label) async {
+      final target = find.text(label);
+      await tester.ensureVisible(target);
+      await tester.pumpAndSettle();
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    const reload = 'Серверээс дахин ачаалах';
+    await tap('Төрсөн огноог арилгах');
+    await tap(reload);
+    await tap('Засвараа үлдээх');
+    expect(calls, ['GET']);
+    expect(find.text('Төрсөн огноог арилгах'), findsNothing);
+    await tester.enterText(find.byType(TextFormField).last, 'Synthetic draft');
+    await tap(reload);
+    await tap('Сольж ачаалах');
+    expect(flow.error, isNotNull);
+    expect(find.text('Synthetic draft'), findsOneWidget);
+    expect(find.text('Төрсөн огноог арилгах'), findsNothing);
+    await tap(reload);
+    await tap('Сольж ачаалах');
+    expect(find.text('Synthetic B'), findsOneWidget);
+    expect(find.text('Төрсөн огноо: 2000-01-02'), findsOneWidget);
+    await tap(reload);
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(calls, ['GET', 'GET', 'GET', 'GET']);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('logging out hides patient details from open settings screen',
       (tester) async {
     final flow = LiveFlowController(fixture.makeApi(fixture.standard));
