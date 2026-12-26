@@ -1,5 +1,5 @@
 name: M02 Director directory regression
-run-name: Test candidate b02d001a6e64b71ef5dc17215ad14dcf0cd06eda
+run-name: Test candidate d6248bb67c3b16185ce0235a5488213215e57c27
 
 on:
   pull_request:
@@ -22,7 +22,7 @@ jobs:
     timeout-minutes: 25
     env:
       BASE_SHA: d60fe74cf78d0716c98e7143aa70b0df1caa6db2
-      EXPECTED_SHA: b02d001a6e64b71ef5dc17215ad14dcf0cd06eda
+      EXPECTED_SHA: d6248bb67c3b16185ce0235a5488213215e57c27
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
