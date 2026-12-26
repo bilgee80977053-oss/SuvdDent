@@ -29,7 +29,7 @@ class PaymentEstimateScreen extends StatefulWidget {
 }
 
 class _PaymentEstimateScreenState extends State<PaymentEstimateScreen> {
-  Future<PaymentEstimate>? _estimate;
+  Future<PaymentEstimate?>? _estimate;
   AuthSession? _session;
   bool get _validSession =>
       widget.api.authenticated &&
@@ -171,10 +171,21 @@ class _PaymentEstimateScreenState extends State<PaymentEstimateScreen> {
       _estimate = null;
       return;
     }
-    _estimate = widget.api.paymentEstimate(
-      widget.appointment.id,
-      expectedServiceId: widget.appointment.serviceId,
-    );
+    _estimate = _readEstimate();
+  }
+
+  // Catch while the request is in flight, not only after the next frame
+  // installs FutureBuilder's listener. An immediate failed refresh is an
+  // unavailable estimate, never an uncaught asynchronous error.
+  Future<PaymentEstimate?> _readEstimate() async {
+    try {
+      return await widget.api.paymentEstimate(
+        widget.appointment.id,
+        expectedServiceId: widget.appointment.serviceId,
+      );
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<void> _sendEstimateEmail() async {
@@ -242,7 +253,7 @@ class _PaymentEstimateScreenState extends State<PaymentEstimateScreen> {
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 760),
-          child: FutureBuilder<PaymentEstimate>(
+          child: FutureBuilder<PaymentEstimate?>(
             future: _estimate,
             builder: (context, snapshot) {
               if (!_validSession) {
@@ -258,7 +269,7 @@ class _PaymentEstimateScreenState extends State<PaymentEstimateScreen> {
               if (snapshot.connectionState != ConnectionState.done) {
                 return const Center(child: CircularProgressIndicator());
               }
-              if (snapshot.hasError) {
+              if (snapshot.hasError || snapshot.data == null) {
                 return Center(
                   child: Padding(
                     padding: const EdgeInsets.all(24),
