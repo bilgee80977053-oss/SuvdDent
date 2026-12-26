@@ -41,6 +41,7 @@ class DirectorCatalogApi {
     String method,
     String path, {
     Map<String, dynamic>? body,
+    Map<String, String>? query,
     String? temporaryToken,
     bool needsAuth = true,
     Set<int> accepted = const {200},
@@ -50,10 +51,11 @@ class DirectorCatalogApi {
     if (needsAuth && token == null) {
       throw const ApiFailure('Захирлын эрхээр нэвтэрнэ үү.', 401);
     }
-    final uri = Uri.parse(settings.baseUrl).replace(path: path);
+    final uri = Uri.parse(settings.baseUrl).replace(path: path, queryParameters: query);
     final request = http.Request(method, uri)
       ..headers['Accept'] = 'application/json';
-    final directoryRead = method == 'GET' && path.startsWith('/api/admin/Doctors');
+    final directoryRead = method == 'GET' &&
+        (path.startsWith('/api/admin/Doctors') || path == '/api/admin/staff/doctors');
     if (directoryRead) {
       request.followRedirects = false;
       request.headers['Cache-Control'] = 'no-store';
@@ -162,11 +164,20 @@ class DirectorCatalogApi {
     return (profile: profile, links: links);
   }
 
-  Future<List<DirectorStaffAccount>> staffDoctors() async {
-    final data = await _call('GET', '/api/admin/staff/doctors');
-    return (data as List)
+  Future<List<DirectorStaffAccount>> staffDoctors({bool? isActive}) async {
+    final data = await _call(
+      'GET',
+      '/api/admin/staff/doctors',
+      query: isActive == null ? null : {'isActive': isActive.toString()},
+    );
+    final rows = (data as List)
         .map((row) => DirectorStaffAccount.fromJson(object(row)))
         .toList();
+    if (rows.any((row) => row.role != 'Doctor' ||
+        (isActive != null && row.isActive != isActive))) {
+      throw const ApiFailure('Эмчийн аккаунтын мэдээлэл зөрүүтэй байна.');
+    }
+    return rows;
   }
 
   Future<void> inviteDoctor({

@@ -47,6 +47,9 @@ class _DirectorCatalogScreenState extends State<DirectorCatalogScreen> {
 
   void _resetDirectory() {
     _search.clear();
+    _staffActive = null;
+    _staffFailed = false;
+    _staffLoading = false;
     _doctors = const [];
     _doctorsLoaded = false;
     _selectedDoctor = null;
@@ -57,6 +60,9 @@ class _DirectorCatalogScreenState extends State<DirectorCatalogScreen> {
 
   List<DirectorStaffAccount> _staff = const [];
   bool _staffLoaded = false;
+  bool? _staffActive;
+  bool _staffFailed = false;
+  bool _staffLoading = false;
 
   @override
   void initState() {
@@ -241,14 +247,27 @@ class _DirectorCatalogScreenState extends State<DirectorCatalogScreen> {
     );
   }
 
-  Future<void> _loadStaff() async {
+  Future<void> _loadStaff(bool? active) async {
     await _run(() async {
-      final staff = await api.staffDoctors();
-      if (mounted) {
-        setState(() {
-          _staff = staff;
-          _staffLoaded = true;
-        });
+      _staffActive = active;
+      _staff = const [];
+      _staffLoaded = false;
+      _staffFailed = false;
+      _staffLoading = true;
+      try {
+        final staff = await api.staffDoctors(isActive: active);
+        if (!mounted || !api.authenticated) return;
+        _staff = staff;
+        _staffLoaded = true;
+      } catch (failure) {
+        if (failure is ApiFailure && failure.status == 403) api.logout();
+        if (!api.authenticated) {
+          _error = 'Захирлын эрхээр дахин нэвтэрнэ үү.';
+        } else {
+          _staffFailed = true;
+        }
+      } finally {
+        _staffLoading = false;
       }
     });
   }
@@ -261,7 +280,7 @@ class _DirectorCatalogScreenState extends State<DirectorCatalogScreen> {
       builder: (_) => DirectorStaffInviteDialog(api: api),
     );
     if (!mounted || sent != true) return;
-    await _loadStaff();
+    await _loadStaff(_staffActive);
     if (mounted && _error == null) {
       setState(() => _notice =
           'Эмчийн урилгын хүсэлт илгээгдлээ. '
@@ -286,14 +305,45 @@ class _DirectorCatalogScreenState extends State<DirectorCatalogScreen> {
         label: const Text('Эмчид урилга илгээх'),
       ),
       OutlinedButton.icon(
-        onPressed: _busy ? null : _loadStaff,
+        onPressed: _busy ? null : () => _loadStaff(_staffActive),
         icon: const Icon(Icons.refresh),
-        label: const Text('Эмчийн аккаунтууд харах'),
+        label: Text(_staffFailed
+            ? 'Аккаунтуудыг дахин ачаалах'
+            : 'Эмчийн аккаунтууд харах'),
       ),
+      if (_staffLoaded || _staffLoading || _staffFailed)
+        Wrap(
+          spacing: 8,
+          children: [
+            for (final option in const <(bool?, String)>[
+              (null, 'Бүгд'),
+              (true, 'Идэвхтэй'),
+              (false, 'Идэвхгүй'),
+            ])
+              ChoiceChip(
+                label: Text(option.$2),
+                selected: _staffActive == option.$1,
+                onSelected: _busy
+                    ? null
+                    : (selected) {
+                        if (selected) _loadStaff(option.$1);
+                      },
+              ),
+          ],
+        ),
+      if (_staffLoading)
+        const LinearProgressIndicator(semanticsLabel: 'Аккаунтууд ачаалж байна'),
+      if (_staffFailed)
+        Semantics(
+          liveRegion: true,
+          child: const Text('Аккаунтын жагсаалтыг ачаалж чадсангүй.'),
+        ),
       if (_staffLoaded) ...[
         const SizedBox(height: 12),
         if (_staff.isEmpty)
-          const Text('Одоогоор эмчийн эрхтэй аккаунт алга.'),
+          Text(_staffActive == null
+              ? 'Одоогоор эмчийн эрхтэй аккаунт алга.'
+              : 'Сонгосон төлөвтэй аккаунт алга.'),
         for (final employee in _staff)
           Card(
             child: Padding(
@@ -303,9 +353,10 @@ class _DirectorCatalogScreenState extends State<DirectorCatalogScreen> {
                 children: [
                   Text(employee.fullName),
                   Text(employee.email),
-                  Text(employee.isActive && employee.isEmailVerified
-                      ? 'Имэйл баталгаажсан, идэвхтэй'
-                      : 'Урилга баталгаажаагүй эсвэл идэвхгүй'),
+                  Text(employee.isActive ? 'Аккаунт идэвхтэй' : 'Аккаунт идэвхгүй'),
+                  Text(employee.isEmailVerified
+                      ? 'Имэйл баталгаажсан'
+                      : 'Имэйл баталгаажаагүй'),
                 ],
               ),
             ),

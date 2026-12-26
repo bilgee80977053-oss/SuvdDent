@@ -90,4 +90,79 @@ void main() {
     expect(links, 3);
     expect(writes, ['/api/Auth/login']);
   });
+
+  testWidgets('Staff status filters use GET and retry without stale accounts',
+      (tester) async {
+    const active = {
+      'userId': 20,
+      'fullName': 'Нэгдүгээр эмч',
+      'email': 'first@example.invalid',
+      'role': 'Doctor',
+      'isActive': true,
+      'isEmailVerified': false,
+    };
+    const inactive = {
+      ...active,
+      'userId': 21,
+      'fullName': 'Хоёрдугаар эмч',
+      'email': 'second@example.invalid',
+      'isActive': false,
+      'isEmailVerified': true,
+    };
+    final queries = <String>[];
+    final writes = <String>[];
+    var failOnce = true;
+    final api = fixture.makeApi((request) {
+      if (request.method != 'GET') writes.add(request.url.path);
+      if (request.url.path == '/api/admin/staff/doctors') {
+        queries.add(request.url.query);
+        if (request.url.query == 'isActive=true') return fixture.reply([active]);
+        if (request.url.query == 'isActive=false') {
+          if (failOnce) {
+            failOnce = false;
+            return fixture.reply({}, 503);
+          }
+          return fixture.reply([inactive]);
+        }
+        return fixture.reply([active, inactive]);
+      }
+      return fixture.normal(request);
+    });
+    Future<void> tap(Finder target) async {
+      await tester.ensureVisible(target);
+      await tester.pumpAndSettle();
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    await tester.pumpWidget(MaterialApp(
+      home: DirectorCatalogScreen(settings: fixture.settings, api: api),
+    ));
+    await tester.enterText(find.byType(TextFormField).first, '99999999');
+    await tester.enterText(find.byType(TextFormField).last, 'test-password');
+    await tap(find.text('Захирлаар нэвтрэх'));
+    await tap(find.text('Эмчийн аккаунтууд харах'));
+    expect(find.text('Нэгдүгээр эмч'), findsOneWidget);
+    expect(find.text('Хоёрдугаар эмч'), findsOneWidget);
+    await tap(find.widgetWithText(ChoiceChip, 'Идэвхтэй'));
+    expect(find.text('Нэгдүгээр эмч'), findsOneWidget);
+    expect(find.text('Имэйл баталгаажаагүй'), findsOneWidget);
+    expect(find.text('Хоёрдугаар эмч'), findsNothing);
+    await tap(find.widgetWithText(ChoiceChip, 'Идэвхгүй'));
+    expect(find.text('Аккаунтын жагсаалтыг ачаалж чадсангүй.'), findsOneWidget);
+    expect(find.text('Нэгдүгээр эмч'), findsNothing);
+    expect(find.text('Сонгосон төлөвтэй аккаунт алга.'), findsNothing);
+    await tap(find.text('Аккаунтуудыг дахин ачаалах'));
+    expect(find.text('Хоёрдугаар эмч'), findsOneWidget);
+    expect(find.text('Имэйл баталгаажсан'), findsOneWidget);
+    expect(find.text('Нэгдүгээр эмч'), findsNothing);
+    await tap(find.widgetWithText(ChoiceChip, 'Бүгд'));
+    expect(find.text('Нэгдүгээр эмч'), findsOneWidget);
+    expect(find.text('Хоёрдугаар эмч'), findsOneWidget);
+    expect(queries, ['', 'isActive=true', 'isActive=false', 'isActive=false', '']);
+    expect(writes, ['/api/Auth/login']);
+    await tap(find.byTooltip('Гарах'));
+    expect(find.byType(ChoiceChip), findsNothing);
+    expect(find.text('first@example.invalid'), findsNothing);
+  });
 }
