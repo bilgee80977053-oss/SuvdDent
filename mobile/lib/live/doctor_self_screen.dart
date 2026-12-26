@@ -1,0 +1,178 @@
+import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+
+import 'dental_api.dart' show ApiFailure;
+import 'director_catalog_api.dart' show DirectorDoctor;
+import 'doctor_self_api.dart';
+import 'models.dart';
+
+class DoctorSelfScreen extends StatefulWidget {
+  const DoctorSelfScreen({super.key, required this.settings, this.client});
+  final ApiSettings settings;
+  final http.Client? client;
+
+  @override
+  State<DoctorSelfScreen> createState() => _DoctorSelfScreenState();
+}
+
+class _DoctorSelfScreenState extends State<DoctorSelfScreen> {
+  late final _api = DoctorSelfApi(widget.settings, client: widget.client);
+  final _identifier = TextEditingController();
+  final _password = TextEditingController();
+  final _form = GlobalKey<FormState>();
+  DirectorDoctor? _profile;
+  String? _message;
+  bool _busy = false;
+  int _epoch = 0;
+
+  @override
+  void dispose() {
+    _api.close();
+    _identifier.dispose();
+    _password.dispose();
+    super.dispose();
+  }
+
+  void _logout() {
+    _epoch++;
+    _api.logout();
+    _identifier.clear();
+    _password.clear();
+    setState(() {
+      _profile = null;
+      _message = null;
+      _busy = false;
+    });
+  }
+
+  Future<void> _load() async {
+    if (_busy || (!_api.authenticated && !_form.currentState!.validate())) return;
+    final epoch = _epoch;
+    setState(() {
+      _busy = true;
+      _profile = null;
+      _message = null;
+    });
+    try {
+      if (!_api.authenticated) {
+        final login = _api.login(_identifier.text, _password.text);
+        _password.clear();
+        await login;
+        if (!mounted || epoch != _epoch) return;
+        setState(_identifier.clear);
+      }
+      final profile = await _api.profile();
+      if (mounted && epoch == _epoch) _profile = profile;
+    } catch (error) {
+      if (!mounted || epoch != _epoch) return;
+      if (!_api.authenticated) {
+        _message = 'Нэвтрэлт баталгаажаагүй. Эмнэлгийн эмчийн эрхээр дахин нэвтэрнэ үү.';
+      } else if (error is ApiFailure && error.status == 404) {
+        _message = 'Эмчийн профайл олдсонгүй. Эмнэлгийн захиралтай холбогдоно уу.';
+      } else {
+        _message = 'Профайл, хуваарийг ачаалж чадсангүй.';
+      }
+    } finally {
+      if (mounted && epoch == _epoch) setState(() => _busy = false);
+    }
+  }
+
+  String _clock(int minutes) =>
+      '${(minutes ~/ 60).toString().padLeft(2, '0')}:${(minutes % 60).toString().padLeft(2, '0')}';
+
+  Widget _schedule(DirectorDoctor profile) {
+    const days = ['Ням', 'Даваа', 'Мягмар', 'Лхагва', 'Пүрэв', 'Баасан', 'Бямба'];
+    final theme = Theme.of(context).textTheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(profile.fullName, style: theme.headlineSmall),
+        Text(profile.specialty, style: theme.titleMedium),
+        Text('Ажиллаж эхэлсэн он: ${profile.practiceStartYear}'),
+        Text(profile.isActive ? 'Профайл идэвхтэй' : 'Профайл идэвхгүй'),
+        Text(profile.isPublished ? 'Нийтлэгдсэн' : 'Нийтлээгүй'),
+        if (profile.biography?.trim().isNotEmpty == true)
+          Text(profile.biography!.trim()),
+        const Divider(height: 32),
+        Semantics(header: true, child: Text('Долоо хоногийн хуваарь', style: theme.titleLarge)),
+        const Text('Эмнэлгийн орон нутгийн цагаар'),
+        if (profile.workingHours.isEmpty)
+          const Text('Ажлын цаг тохируулаагүй байна.')
+        else
+          for (final day in [1, 2, 3, 4, 5, 6, 0])
+            Card(
+              child: ListTile(
+                title: Text(days[day]),
+                subtitle: Text(profile.workingHours.any((h) => h.dayOfWeek == day)
+                    ? profile.workingHours.where((h) => h.dayOfWeek == day)
+                        .map((h) => '${_clock(h.startMinute)}–${_clock(h.endMinute)}')
+                        .join('\n')
+                    : 'Цаг тохируулаагүй'),
+              ),
+            ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: const Text('Эмчийн хэсэг'),
+      actions: [
+        if (_api.authenticated)
+          IconButton(onPressed: _logout, tooltip: 'Гарах', icon: const Icon(Icons.logout)),
+      ],
+    ),
+    body: SafeArea(
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 640),
+          child: ListView(
+            padding: const EdgeInsets.all(20),
+            children: [
+              if (_busy)
+                const LinearProgressIndicator(semanticsLabel: 'Ачаалж байна'),
+              if (_message != null)
+                Semantics(liveRegion: true, child: Text(_message!)),
+              if (!_api.authenticated)
+                Form(
+                  key: _form,
+                  child: Column(children: [
+                    TextFormField(
+                      controller: _identifier,
+                      enabled: !_busy,
+                      decoration: const InputDecoration(labelText: 'Утас эсвэл имэйл'),
+                      validator: (v) => v!.trim().isEmpty ? 'Нэвтрэх нэр оруулна уу.' : null,
+                    ),
+                    TextFormField(
+                      controller: _password,
+                      enabled: !_busy,
+                      obscureText: true,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      decoration: const InputDecoration(labelText: 'Нууц үг'),
+                      validator: (v) => v!.isEmpty ? 'Нууц үг оруулна уу.' : null,
+                      onFieldSubmitted: (_) => _load(),
+                    ),
+                    const SizedBox(height: 16),
+                    FilledButton(
+                      onPressed: _busy ? null : _load,
+                      child: const Text('Эмчээр нэвтрэх'),
+                    ),
+                  ]),
+                )
+              else ...[
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : _load,
+                  icon: const Icon(Icons.refresh),
+                  label: Text(_message == null ? 'Мэдээлэл шинэчлэх' : 'Дахин оролдох'),
+                ),
+                if (_profile case final profile?) _schedule(profile),
+              ],
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}

@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 
 import '../live/live_patient_flow.dart';
 import '../live/director_catalog_screen.dart';
+import '../live/doctor_self_screen.dart';
 import '../live/staff_invitation_accept_screen.dart';
 import '../live/models.dart';
 import 'app_theme.dart';
@@ -41,6 +42,11 @@ class NexoraDentalApp extends StatelessWidget {
         ? StaffInvitationAcceptScreen(settings: settings)
         : !settings.isPublicPwa && _appMode == 'director'
         ? DirectorCatalogScreen(settings: settings)
+        : !settings.isPublicPwa &&
+              !settings.isAcademic &&
+              !settings.isFunctionalLocal &&
+              _appMode == 'doctor'
+        ? DoctorSelfScreen(key: ValueKey((settings.baseUrl, settings.clinicId)), settings: settings)
         : LivePatientFlow(
             settings: settings,
             landOnHomeAfterLogin: settings.usesMidnightUi,
