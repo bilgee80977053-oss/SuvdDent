@@ -55,7 +55,9 @@ class DirectorCatalogApi {
     final request = http.Request(method, uri)
       ..headers['Accept'] = 'application/json';
     final directoryRead = method == 'GET' &&
-        (path.startsWith('/api/admin/Doctors') || path.startsWith('/api/admin/staff/doctors'));
+        (path.startsWith('/api/admin/Doctors') ||
+            path.startsWith('/api/admin/staff/doctors') ||
+            path.startsWith('/api/admin/services/'));
     if (directoryRead) {
       request.followRedirects = false;
       request.headers['Cache-Control'] = 'no-store';
@@ -364,6 +366,16 @@ class DirectorCatalogApi {
       throw const ApiFailure('Эмчийн үйлчилгээний хадгалалтын хариу зөрчилтэй байна.');
     }
     return response;
+  }
+
+  Future<DirectorService> readService(int id) async {
+    if (id <= 0) throw const ApiFailure('Үйлчилгээний дугаар буруу байна.');
+    final data = await _call('GET', '/api/admin/services/$id');
+    final row = DirectorService.fromJson(object(data));
+    if (row.id != id || row.clinicId != settings.clinicId) {
+      throw const ApiFailure('Үйлчилгээний мэдээллийг баталгаажуулж чадсангүй.');
+    }
+    return row;
   }
 
   Future<DirectorService> saveService({
