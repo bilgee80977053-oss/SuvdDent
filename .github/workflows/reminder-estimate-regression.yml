@@ -43,7 +43,11 @@ jobs:
           }
           workflow=.github/workflows/reminder-estimate-regression.yml
           test "$(git show -s --format=%P HEAD)" = "$BASE_SHA $REVIEW_HEAD" || fail_guard 'merge parents'
-          test "$(git show -s --format=%P "$REVIEW_HEAD")" = "$EXPECTED_SHA" || fail_guard 'review parent'
+          previous=6af178de4dfabe3863836228dc1521bb620d03ee
+          test "$(git show -s --format=%P "$previous")" = "$EXPECTED_SHA" || fail_guard 'previous parent'
+          test "$(git diff --name-only "$EXPECTED_SHA" "$previous")" = "$workflow" || fail_guard 'previous diff'
+          test "$(git diff --name-only "$previous" "$REVIEW_HEAD")" = "$workflow" || fail_guard 'diagnostic diff'
+          test "$(git show -s --format=%P "$REVIEW_HEAD")" = "$previous" || fail_guard 'review parent'
           test "$(git diff --name-only "$EXPECTED_SHA" "$REVIEW_HEAD")" = "$workflow" || fail_guard 'workflow-only diff'
           test "$(git show -s --format=%P "$EXPECTED_SHA")" = "$BASE_SHA" || fail_guard 'base ancestry'
           git diff --check "$BASE_SHA" "$REVIEW_HEAD" || fail_guard 'diff check'
@@ -149,10 +153,21 @@ jobs:
               ],
               "loopback": ["Director rejects wrong profile and skips inactive assignments"],
           }
+          target = "refresh hides stale prices until explicit read recovery"
+          # Flutter may put the assertion in a print event before a generic error.
+          hints = ("pumpAndSettle timed out", "TestFailure", "FlutterError", "StateError",
+                   "Bad state: No element", "Bad state: Too many elements", "TypeError",
+                   "Null check operator", "RangeError", "TimeoutException", "FormatException",
+                   "Expected: exactly one matching candidate", "Expected: no matching candidates",
+                   "Found 0 widgets", "Found 1 widget", "Found 2 widgets", "Actual: <[]>",
+                   "would not hit test", "RenderFlex overflowed", "Multiple exceptions",
+                   "no widgets matching", "derived an Offset", "has length", "at location")
           unsuccessful = False
           for suite, required in expected.items():
               tests, passed, counts = {}, Counter(), Counter()
               complete = False
+              details = {}
+              reported = set()
               log = Path(os.environ["RUNNER_TEMP"]) / f"{suite}.jsonl"
               if not log.exists():
                   print(f"::warning::{suite} results unavailable")
@@ -162,6 +177,22 @@ jobs:
                   if not line.startswith("{"):
                       continue
                   event = json.loads(line)
+                  tid = event.get("testID")
+                  if (suite == "widgets" and tests.get(tid) == target
+                          and event["type"] in ("print", "error", "testDone")):
+                      labels, locations = details.setdefault(tid, (set(), {}))
+                      # Emit fixed labels and allowlisted source coordinates only.
+                      for field in ("message", "error", "stackTrace"):
+                          text = (event.get(field) or "")[:16384]
+                          labels.update(h for h in hints if h.lower() in text.lower())
+                          for frame in re.findall(r"\b(?:payment_estimate_boundary_test|payment_estimate_screen|widget_tester|controller|binding|expect)\.dart:\d{1,5}(?::\d{1,4})?\b", text):
+                              if len(locations) < 8:
+                                  locations[frame] = None
+                      if (event["type"] == "testDone" and event.get("result") != "success"
+                              and tid not in reported):
+                          reported.add(tid)
+                          summary = ", ".join(sorted(labels))[:320] or "unclassified test exception"
+                          print(f"::error::Estimate refresh: {summary} at {', '.join(locations) or 'unknown'}")
                   if event["type"] == "testStart":
                       test = event["test"]
                       tests[test["id"]] = test["name"]
