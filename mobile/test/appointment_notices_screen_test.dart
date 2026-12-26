@@ -150,6 +150,43 @@ void main() {
     flow.dispose();
   });
 
+  testWidgets('empty notices refresh once on demand and show new status', (
+    tester,
+  ) async {
+    final pending = Completer<http.Response>();
+    final calls = <String>[];
+    final api = fixture.makeApi((r) async {
+      calls.add('${r.method} ${r.url.path}');
+      if (r.url.path != path) return functional(r);
+      if (calls.length == 1) return fixture.response({'items': []});
+      return pending.future;
+    }, apiSettings: settings);
+    final flow = LiveFlowController(api);
+    await flow.login('synthetic@example.invalid', 'synthetic-password');
+    calls.clear();
+    await tester.pumpWidget(
+      MaterialApp(home: AppointmentNoticesScreen(flow: flow)),
+    );
+    await tester.pumpAndSettle();
+    final empty = find.text('Одоогоор захиалгын мэдэгдэл алга.');
+    expect(empty, findsOneWidget);
+    expect(calls, ['GET $path']);
+
+    final refresh = find.text('Мэдэгдлээ шинэчлэх');
+    await tester.tap(refresh);
+    await tester.pump();
+    expect(refresh, findsNothing);
+    expect(empty, findsNothing);
+    expect(find.text('Мэдэгдлийг ачаалж байна…'), findsOneWidget);
+    pending.complete(fixture.response({'items': [item]}));
+    await tester.pumpAndSettle();
+    expect(find.text('№42 захиалгыг харах'), findsOneWidget);
+    expect(empty, findsNothing);
+    expect(calls, ['GET $path', 'GET $path']);
+    await tester.pumpWidget(const SizedBox());
+    flow.dispose();
+  });
+
   testWidgets('logout discards loaded and delayed notice results', (
     tester,
   ) async {

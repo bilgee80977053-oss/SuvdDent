@@ -210,6 +210,9 @@ public sealed class PlatformAccountTests
         using var replay = await client.PostAsJsonAsync(Root + "reset-password", new PlatformResetPasswordRequest("a@example.invalid", code, Password));
         Assert.Equal(HttpStatusCode.BadRequest, replay.StatusCode);
         using var revoked = await ca.GetAsync(Root + "me"); Assert.Equal(HttpStatusCode.Unauthorized, revoked.StatusCode);
+        Assert.True(reset.Headers.CacheControl?.NoStore);
+        Assert.True(replay.Headers.CacheControl?.NoStore);
+        Assert.True(revoked.Headers.CacheControl?.NoStore);
         using var unaffected = await cb.GetAsync(Root + "me"); Assert.Equal(HttpStatusCode.OK, unaffected.StatusCode);
         using var clinicUnaffected = await legacy.GetAsync("/api/Patients/me"); Assert.Equal(HttpStatusCode.OK, clinicUnaffected.StatusCode);
         _ = await Login(client, password: Changed);

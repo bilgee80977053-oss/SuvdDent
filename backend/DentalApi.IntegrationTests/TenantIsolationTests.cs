@@ -153,6 +153,10 @@ public sealed class TenantIsolationTests
             code = DentalApiFactory.ResetCode, newPassword
         });
         Assert.Equal(HttpStatusCode.OK, reset.StatusCode);
+        Assert.True(reset.Headers.CacheControl?.NoStore);
+        using var identity = await client.GetAsync("/api/Auth/me");
+        Assert.Equal(HttpStatusCode.Unauthorized, identity.StatusCode);
+        Assert.True(identity.Headers.CacheControl?.NoStore);
         using var revoked = await client.GetAsync("/api/Patients/me");
         Assert.Equal(HttpStatusCode.Unauthorized, revoked.StatusCode);
         using var bResponse = await bClient.GetAsync("/api/Patients/me");

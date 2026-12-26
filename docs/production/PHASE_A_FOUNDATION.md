@@ -33,7 +33,9 @@ behavior, device storage or data minimization.
 Clinic and Platform MVC authentication responses use `Cache-Control: no-store`,
 including automatic validation errors. This protects the login token and
 authenticated identity responses without changing their JSON or HTTP status.
-It does not apply to middleware-only responses or govern client storage.
+The same header is set before authentication, throttling and authorization
+on those marked routes, including revoked-session challenges. This does not
+govern client storage or responses produced before routing.
 
 - Clinic Flutter consumes the existing login DTO and OTP receipt/error keys
   (`userId`, `registrationToken`, `reason`, `retryAfterSeconds`). Preserve

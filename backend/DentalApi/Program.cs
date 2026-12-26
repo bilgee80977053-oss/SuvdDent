@@ -377,6 +377,14 @@ if (cloud is not null)
 app.UseRouting();
 app.UseCors("ConfiguredOrigins");
 
+// Authentication, throttling and authorization can finish before MVC result filters run.
+app.Use(async (context, next) =>
+{
+    if (context.GetEndpoint()?.Metadata.GetMetadata<DentalApi.Controllers.NoStoreAuthResponseAttribute>() is not null)
+        context.Response.Headers.CacheControl = "no-store";
+    await next(context);
+});
+
 app.UseAuthentication();
 app.UseRateLimiter();
 app.UseAuthorization();

@@ -1,5 +1,17 @@
 # Autonomous development handover
 
+## #138 verified, #139 and auth/notice follow-up pending
+
+[Run 51946659915, job 160609057674](https://github.com/bilgee80977053-oss/SuvdDent/actions/runs/51946659915/job/160609057674)
+verified scheduling inputs and profile recovery at product
+`661219b984485271d0174ecfd94d7835b1681541`, review head
+`267b0ae1b2fbd29f03a08083edba34859e4f897e`. Backend passed 795, failed 0,
+skipped 6. Flutter analysis was clean, widgets passed 326 with zero failures
+or skips, synthetic client loopback passed 1/1 and functional and Doctor Web compiled.
+
+At preparation, #139 awaits full CI. The successor needs separate verification
+of auth response cache headers and patient-initiated notice refresh.
+
 ## #137 verified, #138 and reminder/estimate follow-up pending
 
 [Run 51945965423, job 160606890091](https://github.com/bilgee80977053-oss/SuvdDent/actions/runs/51945965423/job/160606890091)

@@ -136,6 +136,14 @@ class _AppointmentNoticesScreenState extends State<AppointmentNoticesScreen> {
                   label: const Text('Мэдэгдлийн тохиргоо'),
                 ),
                 const SizedBox(height: 16),
+                if (_items != null) ...[
+                  OutlinedButton.icon(
+                    onPressed: _load,
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('Мэдэгдлээ шинэчлэх'),
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 if (_loading) ...[
                   const LinearProgressIndicator(
                     semanticsLabel: 'Мэдэгдэл ачаалж байна',
