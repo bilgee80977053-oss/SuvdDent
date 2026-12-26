@@ -1,5 +1,21 @@
 # Development checkpoint
 
+## #135 and #136 verified, profile and service review pending
+
+Verified #135 Doctor self-service and invitation status at product
+`537219308db875ebdf5d8208ded509d9b12babbc`, head `74094e9c35e7135c6d309bc558c745d44ddae342`.
+[Hosted #136](https://github.com/bilgee80977053-oss/SuvdDent/actions/runs/51944809158/job/160603258443)
+verified addendum metadata pagination at product `cb4d55b82ad411bb0c58c4a6e9b54747d01d4e64`,
+head `56546111a5a2c93a2608854b562905c132eff9d0`. Backend passed 791, failed 0,
+skipped 6. Flutter analysis was clean, widgets passed 323 with zero failures/skips,
+synthetic client loopback passed 1/1 and functional and Doctor Web compiled.
+
+Pending validation: patient profile GET/PUT schemas, explicit clinic zone
+confirmation and Director service edits. Only PUTs supplying the original six
+values in `expected` condition the write on a matching snapshot. Legacy omission
+remains unconditional. Review conflicts before another save. PostgreSQL remains
+unverified for this change. Production NO-GO.
+
 ## #134 verified and M02 Doctor review pending
 
 [Run 51907912653, job 160486212992](https://github.com/bilgee80977053-oss/SuvdDent/actions/runs/51907912653/job/160486212992)
