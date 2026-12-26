@@ -25,6 +25,16 @@ public record WorkingHoursInput(
 public record UpdateWorkingHoursRequest(Guid Version,
     [Required, MaxLength(70)] WorkingHoursInput[] Intervals);
 
+// A combined save must never infer deactivation or an empty schedule from missing fields.
+public sealed record ManageDoctorScheduleRequest
+{
+    public required Guid Version { get; init; }
+    [Required] public required DoctorDetails Profile { get; init; }
+    public required bool IsPublished { get; init; }
+    public required bool IsActive { get; init; }
+    [Required, MaxLength(70)] public required WorkingHoursInput[] Intervals { get; init; }
+}
+
 public record DoctorResponse(int Id, string FullName, string Specialty,
     int PracticeStartYear, string? Biography, string? PhotoPath,
     bool IsPublished, bool IsActive, Guid Version, WorkingHoursInput[] WorkingHours);
