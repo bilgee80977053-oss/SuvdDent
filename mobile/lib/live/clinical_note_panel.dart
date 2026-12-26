@@ -29,7 +29,8 @@ class _ClinicalNotePanelState extends State<ClinicalNotePanel> {
   final _addendumDraft = TextEditingController();
   EncounterTreatmentNote? _original;
   EncounterTreatmentAddendum? _visibleAddendum;
-  List<EncounterAddendumReference> _references = const [];
+  EncounterAddendaPage? _page;
+  int? _failedPage;
   String? _pendingOriginal;
   String? _pendingAddendumId, _pendingAddendumText;
   String? _message;
@@ -64,7 +65,8 @@ class _ClinicalNotePanelState extends State<ClinicalNotePanel> {
     _addendumDraft.clear();
     _original = null;
     _visibleAddendum = null;
-    _references = const [];
+    _page = null;
+    _failedPage = null;
     _pendingOriginal = null;
     _pendingAddendumId = null;
     _pendingAddendumText = null;
@@ -230,20 +232,40 @@ class _ClinicalNotePanelState extends State<ClinicalNotePanel> {
     }
   }
 
-  Future<void> _readList(int generation) async {
+  Future<void> _readList(int generation, [int number = 1]) async {
+    // Each metadata page is a separate audited read. Never prefetch note text.
+    setState(() {
+      _page = null;
+      _failedPage = null;
+      _visibleAddendum = null;
+    });
     try {
-      final page = await widget.api.listAddenda(widget.appointmentId);
-      if (_current(generation)) setState(() => _references = page.items);
+      final page = await widget.api.listAddenda(widget.appointmentId, page: number);
+      if (_current(generation)) setState(() => _page = page);
     } on ApiFailure {
-      if (_current(generation)) {
-        setState(() {
-          _references = const [];
-          _visibleAddendum = null;
-          _message = 'Нэмэлтийн жагсаалтыг уншиж чадсангүй.';
-        });
-      }
+      if (_current(generation)) setState(() => _failedPage = number);
     }
   }
+
+  Widget _pageControls(int number, bool hasMore) => Wrap(
+    spacing: 8,
+    crossAxisAlignment: WrapCrossAlignment.center,
+    children: [
+      Semantics(liveRegion: true, child: Text('Нэмэлт · Хуудас $number')),
+      if (number > 1)
+        TextButton(
+          key: const ValueKey('clinical-addenda-previous'),
+          onPressed: _canStart ? () => _run((g) => _readList(g, number - 1)) : null,
+          child: const Text('Өмнөх хуудас'),
+        ),
+      if (hasMore && number < 1000)
+        TextButton(
+          key: const ValueKey('clinical-addenda-next'),
+          onPressed: _canStart ? () => _run((g) => _readList(g, number + 1)) : null,
+          child: const Text('Дараах хуудас'),
+        ),
+    ],
+  );
 
   Future<void> _readAddendum(int generation, String key) async {
     try {
@@ -412,13 +434,29 @@ class _ClinicalNotePanelState extends State<ClinicalNotePanel> {
             onPressed: _canStart ? () => _run(_readList) : null,
             child: const Text('Нэмэлтийн жагсаалт унших'),
           ),
-          for (final row in _references)
-            TextButton(
-              onPressed: _canStart
-                  ? () => _run((g) => _readAddendum(g, row.requestId))
-                  : null,
-              child: Text(row.signedUtc.toIso8601String()),
+          if (_failedPage case final number?) ...[
+            _pageControls(number, false),
+            Semantics(
+              liveRegion: true,
+              child: const Text('Нэмэлтийн жагсаалтыг уншиж чадсангүй.'),
             ),
+            OutlinedButton(
+              key: const ValueKey('clinical-addenda-retry'),
+              onPressed: _canStart ? () => _run((g) => _readList(g, number)) : null,
+              child: const Text('Энэ хуудсыг дахин унших'),
+            ),
+          ],
+          if (_page case final page?) ...[
+            _pageControls(page.page, page.hasMore),
+            if (page.items.isEmpty) const Text('Энэ хуудсанд нэмэлт алга.'),
+            for (final row in page.items)
+              TextButton(
+                onPressed: _canStart
+                    ? () => _run((g) => _readAddendum(g, row.requestId))
+                    : null,
+                child: Text(row.signedUtc.toIso8601String()),
+              ),
+          ],
           if (_visibleAddendum != null)
             Text(
               _visibleAddendum!.note,
