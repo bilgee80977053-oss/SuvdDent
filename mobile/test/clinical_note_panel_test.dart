@@ -354,4 +354,80 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('Addenda page retry stays scoped and detail needs a separate tap',
+      (tester) async {
+    final pages = <int>[];
+    var details = 0;
+    final latePage = Completer<http.Response>();
+    final second = json({
+      'page': 2,
+      'pageSize': 20,
+      'hasMore': false,
+      'items': [
+        {'requestId': keyId, 'signedUtc': timestamp},
+      ],
+    });
+    final api = await authenticated((request) {
+      expect(request.method, 'GET');
+      expect(request.headers['cache-control'], 'no-store');
+      if (request.url.path == root) return note('Synthetic original');
+      if (request.url.path == '$root/addenda/$keyId') {
+        details++;
+        return addition('Synthetic selected addendum');
+      }
+      expect(request.url.path, '$root/addenda');
+      final query = request.url.queryParameters;
+      expect(query['pageSize'], '20');
+      final page = int.parse(query['page']!);
+      pages.add(page);
+      if (page == 2) {
+        if (pages.length == 2) return json({}, 503);
+        if (pages.length == 5) return latePage.future;
+        return second;
+      }
+      return json({
+        'page': 1,
+        'pageSize': 20,
+        'hasMore': true,
+        'items': [
+          for (var i = 0; i < 20; i++)
+            {
+              'requestId': '00000000-0000-4000-8000-${i.toString().padLeft(12, '0')}',
+              'signedUtc': DateTime.utc(2026, 11, 27, 19, i).toIso8601String(),
+            },
+        ],
+      });
+    });
+    await show(tester, api);
+    await tap(tester, 'clinical-read-original');
+    await tap(tester, 'clinical-list-addenda');
+    expect(button('clinical-addenda-previous'), findsNothing);
+    await tap(tester, 'clinical-addenda-next');
+    expect(find.text('Нэмэлтийн жагсаалтыг уншиж чадсангүй.'), findsOneWidget);
+    expect(find.textContaining('2026-11-27T19:'), findsNothing);
+    await tap(tester, 'clinical-addenda-retry');
+    expect(button('clinical-addenda-next'), findsNothing);
+    expect(details, 0);
+    final row = find.text(DateTime.parse(timestamp).toIso8601String());
+    await tester.ensureVisible(row);
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    expect(find.text('Synthetic selected addendum'), findsOneWidget);
+    await tap(tester, 'clinical-addenda-previous');
+    expect(button('clinical-addendum-content'), findsNothing);
+    expect(row, findsNothing);
+    final next = button('clinical-addenda-next');
+    await tester.ensureVisible(next);
+    await tester.tap(next);
+    await tester.pump();
+    await show(tester, api, id: 42);
+    latePage.complete(second);
+    await tester.pumpAndSettle();
+    expect(row, findsNothing);
+    expect(button('clinical-addenda-previous'), findsNothing);
+    expect(pages, [1, 2, 2, 1, 2]);
+    expect(details, 1);
+    await tester.pumpWidget(const SizedBox());
+  });
 }
