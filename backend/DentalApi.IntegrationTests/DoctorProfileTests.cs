@@ -270,6 +270,43 @@ public sealed class DoctorProfileTests
         Assert.Equal(beforeB, await app.SnapshotAsync(202));
     }
 
+    [Fact]
+    public async Task Working_hours_require_explicit_fields_but_accept_sunday_midnight()
+    {
+        using var app = new DoctorApiFactory();
+        await app.SeedAsync();
+        using var doctor = await app.AsAsync(13);
+        using var director = await app.AsAsync(15);
+        const string own = "/api/Doctors/me/working-hours";
+        const string admin = "/api/admin/Doctors/31";
+        var profile = await ReadAsync(doctor, "/api/Doctors/me");
+        var before = await app.SnapshotAsync(101);
+        using var missingDay = await doctor.PutAsJsonAsync(own, new
+        {
+            profile.Version, intervals = new[] { new { startMinute = 540, endMinute = 720 } }
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, missingDay.StatusCode);
+        using var missingStart = await director.PutAsJsonAsync(admin + "/working-hours", new
+        {
+            profile.Version, intervals = new[] { new { dayOfWeek = 1, endMinute = 720 } }
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, missingStart.StatusCode);
+        using var incomplete = await director.PutAsJsonAsync(admin + "/profile-and-hours", new
+        {
+            profile.Version, profile = Details(), profile.IsActive, profile.IsPublished,
+            intervals = new[] { new { dayOfWeek = 1, startMinute = 540 } }
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, incomplete.StatusCode);
+        Assert.Equal(before, await app.SnapshotAsync(101));
+
+        var hours = new WorkingHoursInput[] { new(0, 0, 60) };
+        using var saved = await doctor.PutAsJsonAsync(own, new UpdateWorkingHoursRequest(profile.Version, hours));
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        var current = await ReadAsync(director, admin);
+        Assert.Equal(hours, current.WorkingHours);
+        Assert.NotEqual(profile.Version, current.Version);
+    }
+
     [Theory]
     [InlineData(1, -1, 60)]
     [InlineData(1, 60, 1441)]

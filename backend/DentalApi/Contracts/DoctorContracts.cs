@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 
 namespace DentalApi.Contracts;
 
@@ -17,10 +18,11 @@ public record UpdateDoctorRequest(Guid Version, [Required] DoctorDetails Profile
 public record ManageDoctorRequest(Guid Version, [Required] DoctorDetails Profile,
     bool IsPublished, bool IsActive);
 
+// Sunday and midnight are valid explicit zeros, never defaults for missing JSON.
 public record WorkingHoursInput(
-    [Range(0, 6)] int DayOfWeek,
-    [Range(0, 1439)] int StartMinute,
-    [Range(1, 1440)] int EndMinute);
+    [property: JsonRequired] [Range(0, 6)] int DayOfWeek,
+    [property: JsonRequired] [Range(0, 1439)] int StartMinute,
+    [property: JsonRequired] [Range(1, 1440)] int EndMinute);
 
 public record UpdateWorkingHoursRequest(Guid Version,
     [Required, MaxLength(70)] WorkingHoursInput[] Intervals);
