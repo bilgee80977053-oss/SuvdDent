@@ -1,5 +1,29 @@
 # Autonomous development handover
 
+## #135 handoff: accepted synthetic M02 functional slice (2026-12-26)
+
+Current latest draft [#135](https://github.com/bilgee80977053-oss/SuvdDent/pull/135):
+product `537219308db875ebdf5d8208ded509d9b12babbc`, workflow head
+`74094e9c35e7135c6d309bc558c745d44ddae342`. See the exact
+[validation job](https://github.com/bilgee80977053-oss/SuvdDent/actions/runs/51909610706/job/160491598458)
+and DEVELOPMENT_CHECKPOINT.md above for evidence. Backend 791/0/6; Flutter
+322/0/0; analyzer clean; functional + Doctor Web compilation and synthetic
+Director HTTP loopback 1/1 PASS.
+
+The Director can explicitly inspect own-clinic Doctor invitation validity
+without exposing a code or claiming delivery. The Doctor can view own
+profile/working hours and save a validated versioned schedule. Existing
+clinical exposure restrictions and tenant authorization remain intact.
+
+Next: resume integrated authorized M03/M05 work when Cloud capacity returns,
+with current source audit and existing clinical gate preserved. No clinical
+policy changes; no unapproved database workflow. Exact #135 PG18 and
+authenticated Chromium patient booking checks require distinct operator
+approval; real-device validation remains unverified. No new production
+readiness score. Phase A 25/100; production NO-GO. Keep separate draft #119,
+existing Preview, Live, main, databases and Windows releases unchanged.
+This is documentation-only, not a new runtime validation or deployment.
+
 ## #134 verified and M02 Doctor review pending
 
 [Run 51907912653, job 160486212992](https://github.com/bilgee80977053-oss/SuvdDent/actions/runs/51907912653/job/160486212992)
