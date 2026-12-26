@@ -7,6 +7,7 @@ import 'package:http/testing.dart';
 import 'package:nexora_dental_mobile/live/dental_api.dart';
 import 'package:nexora_dental_mobile/live/director_catalog_api.dart';
 import 'package:nexora_dental_mobile/live/director_catalog_screen.dart';
+import 'package:nexora_dental_mobile/live/director_service_assignment_dialog.dart';
 import 'package:nexora_dental_mobile/live/models.dart';
 
 const settings = ApiSettings(
@@ -361,6 +362,97 @@ void main() {
       throwsA(isA<ApiFailure>()),
     );
     expect(hourWrites, 0);
+  });
+
+  testWidgets('assignment conflict requires reload and explicit fresh save', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    const old = '12345678-1234-1234-1234-123456789abc';
+    const fresh = '12345678-1234-1234-1234-123456789abd';
+    var reads = 0;
+    final writes = <Map<String, dynamic>>[];
+    final api = makeApi((r) {
+      if (r.url.path != '/api/admin/Doctors/20/services') return normal(r);
+      if (r.method == 'PUT') {
+        writes.add(jsonDecode(r.body) as Map<String, dynamic>);
+        if (writes.length == 1) return reply({}, 409);
+        return reply({
+          'doctorProfileId': 20,
+          'version': '12345678-1234-1234-1234-123456789abe',
+          'services': writes.last['services'],
+        });
+      }
+      expect(r.method, 'GET');
+      reads++;
+      return reply({
+        'doctorProfileId': 20,
+        'version': reads == 1 ? old : fresh,
+        'services': [
+          {
+            'serviceId': 3,
+            'durationMinutes': reads == 1 ? 30 : 45,
+            'bufferBeforeMinutes': 5,
+            'bufferAfterMinutes': 5,
+            'isActive': true,
+          },
+        ],
+      });
+    });
+    addTearDown(api.close);
+    await api.login('test', 'test');
+    final services = await api.services();
+    await tester.pumpWidget(MaterialApp(
+      home: Builder(builder: (context) => Scaffold(
+        body: TextButton(
+          onPressed: () => showDialog<bool>(
+            context: context,
+            builder: (_) => DirectorServiceAssignmentDialog(
+              api: api,
+              clinicServices: services,
+              doctor: const DirectorDoctor(
+                id: 20, fullName: 'Тест', specialty: 'Тест',
+                practiceStartYear: 2020, version: old, biography: null,
+                photoPath: null, isActive: true, isPublished: true,
+                workingHours: [],
+              ),
+            ),
+          ),
+          child: const Text('Нээх'),
+        ),
+      )),
+    ));
+    Future<void> tap(String label) async {
+      await tester.tap(find.text(label).last);
+      await tester.pumpAndSettle();
+    }
+
+    await tap('Нээх');
+    await tester.tap(find.byType(DropdownButtonFormField<int>));
+    await tester.pumpAndSettle();
+    await tap('Баталгаажсан үйлчилгээ');
+    await tester.enterText(find.byType(TextFormField).first, '35');
+    await tap('Хадгалах');
+    expect(writes.single['version'], old);
+    expect(find.text('Хадгалах'), findsNothing);
+    expect(find.text('35'), findsOneWidget);
+    expect(reads, 1);
+    await tap('Холболтыг дахин ачаалах');
+    expect(reads, 2);
+    expect(writes, hasLength(1));
+    await tester.tap(find.byType(DropdownButtonFormField<int>));
+    await tester.pumpAndSettle();
+    await tap('Баталгаажсан үйлчилгээ');
+    expect(find.text('45'), findsOneWidget);
+    await tester.enterText(find.byType(TextFormField).first, '50');
+    await tap('Хадгалах');
+    expect(writes, hasLength(2));
+    expect(writes.last['version'], fresh);
+    expect(writes.last['services'].single['durationMinutes'], 50);
+    expect(find.byType(DirectorServiceAssignmentDialog), findsNothing);
   });
 
   test('Doctor-service saves preserve an unchanged link to a deactivated catalog entry', () async {

@@ -29,6 +29,7 @@ class _DirectorServiceAssignmentDialogState
   DirectorDoctorServiceCatalog? _snapshot;
   int? _serviceId;
   bool _active = false, _busy = false;
+  bool _conflict = false;
   String? _error;
 
   @override
@@ -50,6 +51,7 @@ class _DirectorServiceAssignmentDialogState
     setState(() {
       _busy = true;
       _error = null;
+      _conflict = false;
       _snapshot = null;
       _serviceId = null;
     });
@@ -89,7 +91,7 @@ class _DirectorServiceAssignmentDialogState
   Future<void> _save() async {
     final snapshot = _snapshot;
     final id = _serviceId;
-    if (_busy || snapshot == null || id == null ||
+    if (_busy || _conflict || snapshot == null || id == null ||
         !_form.currentState!.validate()) {
       return;
     }
@@ -120,9 +122,13 @@ class _DirectorServiceAssignmentDialogState
       if (mounted) Navigator.pop(context, true);
     } on ApiFailure catch (failure) {
       if (mounted) {
-        setState(() => _error = failure.status == 409
-            ? 'Мэдээлэл өөрчлөгдсөн байна. Дахин ачаалаад шалгана уу.'
-            : failure.message);
+        setState(() {
+          _conflict = failure.status == 409;
+          _error = _conflict
+              ? 'Мэдээлэл өөрчлөгдсөн байна. Дахин ачаалахад хадгалаагүй '
+                  'засвар арилна. Үйлчилгээг дахин сонгож шалгана уу.'
+              : failure.message;
+        });
       }
     } catch (_) {
       if (mounted) {
@@ -163,6 +169,7 @@ class _DirectorServiceAssignmentDialogState
                   const Text('Үйлчилгээний каталог хоосон байна.')
                 else ...[
                   DropdownButtonFormField<int>(
+                    key: ObjectKey(_snapshot),
                     initialValue: _serviceId,
                     decoration: const InputDecoration(labelText: 'Үйлчилгээ'),
                     items: [
@@ -172,7 +179,7 @@ class _DirectorServiceAssignmentDialogState
                           child: Text(service.name),
                         ),
                     ],
-                    onChanged: _busy ? null : _select,
+                    onChanged: _busy || _conflict ? null : _select,
                   ),
                   if (_serviceId != null)
                     Form(
@@ -182,7 +189,7 @@ class _DirectorServiceAssignmentDialogState
                           const SizedBox(height: 12),
                           TextFormField(
                             controller: _duration,
-                            enabled: !_busy,
+                            enabled: !_busy && !_conflict,
                             keyboardType: TextInputType.number,
                             decoration: const InputDecoration(
                               labelText: 'Үйлчилгээний хугацаа (минут)',
@@ -192,7 +199,7 @@ class _DirectorServiceAssignmentDialogState
                           const SizedBox(height: 10),
                           TextFormField(
                             controller: _before,
-                            enabled: !_busy,
+                            enabled: !_busy && !_conflict,
                             keyboardType: TextInputType.number,
                             decoration: const InputDecoration(
                               labelText: 'Өмнөх завсарлага (минут)',
@@ -202,7 +209,7 @@ class _DirectorServiceAssignmentDialogState
                           const SizedBox(height: 10),
                           TextFormField(
                             controller: _after,
-                            enabled: !_busy,
+                            enabled: !_busy && !_conflict,
                             keyboardType: TextInputType.number,
                             decoration: const InputDecoration(
                               labelText: 'Дараах завсарлага (минут)',
@@ -212,7 +219,7 @@ class _DirectorServiceAssignmentDialogState
                           SwitchListTile(
                             title: const Text('Үйлчилгээг идэвхжүүлэх'),
                             value: _active,
-                            onChanged: _busy ? null : (value) =>
+                            onChanged: _busy || _conflict ? null : (value) =>
                                 setState(() => _active = value),
                           ),
                         ],
@@ -235,10 +242,16 @@ class _DirectorServiceAssignmentDialogState
           onPressed: _busy ? null : () => Navigator.pop(context, false),
           child: const Text('Болих'),
         ),
-        FilledButton(
-          onPressed: _busy || _serviceId == null ? null : _save,
-          child: const Text('Хадгалах'),
-        ),
+        if (_conflict)
+          FilledButton(
+            onPressed: _busy ? null : _load,
+            child: const Text('Холболтыг дахин ачаалах'),
+          )
+        else
+          FilledButton(
+            onPressed: _busy || _serviceId == null ? null : _save,
+            child: const Text('Хадгалах'),
+          ),
       ],
     );
   }
