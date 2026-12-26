@@ -41,6 +41,7 @@ class DirectorCatalogApi {
     String method,
     String path, {
     Map<String, dynamic>? body,
+    Map<String, String>? query,
     String? temporaryToken,
     bool needsAuth = true,
     Set<int> accepted = const {200},
@@ -50,9 +51,15 @@ class DirectorCatalogApi {
     if (needsAuth && token == null) {
       throw const ApiFailure('Захирлын эрхээр нэвтэрнэ үү.', 401);
     }
-    final uri = Uri.parse(settings.baseUrl).replace(path: path);
+    final uri = Uri.parse(settings.baseUrl).replace(path: path, queryParameters: query);
     final request = http.Request(method, uri)
       ..headers['Accept'] = 'application/json';
+    final directoryRead = method == 'GET' &&
+        (path.startsWith('/api/admin/Doctors') || path == '/api/admin/staff/doctors');
+    if (directoryRead) {
+      request.followRedirects = false;
+      request.headers['Cache-Control'] = 'no-store';
+    }
     if (needsAuth) request.headers['Authorization'] = 'Bearer $token';
     if (body != null) {
       request.headers['Content-Type'] = 'application/json';
@@ -60,9 +67,16 @@ class DirectorCatalogApi {
     }
     http.Response response;
     try {
-      response = await http.Response.fromStream(
-        await client.send(request),
-      ).timeout(timeout);
+      if (directoryRead) {
+        response = await client
+            .send(request)
+            .then(http.Response.fromStream)
+            .timeout(timeout);
+      } else {
+        response = await http.Response.fromStream(
+          await client.send(request),
+        ).timeout(timeout);
+      }
     } on TimeoutException {
       throw const ApiFailure('Серверийн хариу удааширлаа. Дахин шалгана уу.');
     } on http.ClientException {
@@ -131,11 +145,39 @@ class DirectorCatalogApi {
         .toList();
   }
 
-  Future<List<DirectorStaffAccount>> staffDoctors() async {
-    final data = await _call('GET', '/api/admin/staff/doctors');
-    return (data as List)
+  // The profile and service assignments share the doctor's version.
+  Future<({DirectorDoctor profile, DirectorDoctorServiceCatalog? links})>
+  doctorOverview(int id) async {
+    if (id <= 0) throw const ApiFailure('Эмчийн бүртгэл буруу байна.');
+    final generation = _generation;
+    final data = await _call('GET', '/api/admin/Doctors/$id');
+    final profile = DirectorDoctor.fromJson(object(data));
+    if (profile.id != id || profile.version.isEmpty || generation != _generation) {
+      throw const ApiFailure('Эмчийн мэдээллийг дахин шалгана уу.');
+    }
+    // SchedulingService only exposes assignments for active profiles.
+    if (!profile.isActive) return (profile: profile, links: null);
+    final links = await doctorServices(id);
+    if (generation != _generation || links.version != profile.version) {
+      throw const ApiFailure('Эмчийн мэдээлэл өөрчлөгдсөн. Дахин уншина уу.');
+    }
+    return (profile: profile, links: links);
+  }
+
+  Future<List<DirectorStaffAccount>> staffDoctors({bool? isActive}) async {
+    final data = await _call(
+      'GET',
+      '/api/admin/staff/doctors',
+      query: isActive == null ? null : {'isActive': isActive.toString()},
+    );
+    final rows = (data as List)
         .map((row) => DirectorStaffAccount.fromJson(object(row)))
         .toList();
+    if (rows.any((row) => row.role != 'Doctor' ||
+        (isActive != null && row.isActive != isActive))) {
+      throw const ApiFailure('Эмчийн аккаунтын мэдээлэл зөрүүтэй байна.');
+    }
+    return rows;
   }
 
   Future<void> inviteDoctor({

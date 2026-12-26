@@ -29,14 +29,18 @@ public sealed class StaffInvitationTests
         using var nurseResponse = await nurse.GetAsync(path);
         Assert.Equal(HttpStatusCode.Forbidden, nurseResponse.StatusCode);
 
-        await AssertDirectoryAsync(15, 101, [13, 17, 18, 19, 20, 21]);
-        await AssertDirectoryAsync(25, 202, [23]);
+        using var directorA = await app.AsAsync(15);
+        using var directorB = await app.AsAsync(25, 202);
+        await AssertDirectoryAsync(directorA, [13, 17, 18, 19, 20, 21]);
+        await AssertDirectoryAsync(directorB, [23]);
+        await AssertDirectoryAsync(directorA, [13, 17, 19, 20], "?isActive=true");
+        await AssertDirectoryAsync(directorA, [18, 21], "?isActive=false");
+        await AssertDirectoryAsync(directorB, [], "?isActive=false");
         Assert.Equal(0, app.InvitationSender.Count);
 
-        async Task AssertDirectoryAsync(int directorId, int clinicId, int[] expectedUserIds)
+        async Task AssertDirectoryAsync(HttpClient client, int[] expectedUserIds, string query = "")
         {
-            using var client = await app.AsAsync(directorId, clinicId);
-            using var response = await client.GetAsync(path);
+            using var response = await client.GetAsync(path + query);
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             Assert.True(response.Headers.CacheControl?.NoStore);
 
@@ -123,6 +127,11 @@ public sealed class StaffInvitationTests
         using var invited = await director.PostAsJsonAsync(
             "/api/admin/staff/invite-doctor", Invite);
         Assert.Equal(HttpStatusCode.Accepted, invited.StatusCode);
+        const string directory = "/api/admin/staff/doctors?isActive=";
+        var inactive = await director.GetFromJsonAsync<DirectorStaffResponse[]>(directory + "false");
+        var pending = Assert.Single(inactive!, row => row.Email == Invite.Email);
+        Assert.False(pending.IsActive);
+        Assert.False(pending.IsEmailVerified);
         var code = app.InvitationSender.Latest().Code;
         using var publicClient = app.Client();
         var request = new AcceptDoctorInvitationRequest(
@@ -130,6 +139,12 @@ public sealed class StaffInvitationTests
         using var accepted = await publicClient.PostAsJsonAsync(
             "/api/staff-invitations/accept", request);
         Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+        var active = await director.GetFromJsonAsync<DirectorStaffResponse[]>(directory + "true");
+        var activated = Assert.Single(active!, row => row.UserId == pending.UserId);
+        Assert.True(activated.IsActive && activated.IsEmailVerified);
+        var remaining = await director.GetFromJsonAsync<DirectorStaffResponse[]>(directory + "false");
+        Assert.DoesNotContain(remaining!, row => row.UserId == pending.UserId);
+        Assert.Equal(1, app.InvitationSender.Count);
         using var replay = await publicClient.PostAsJsonAsync(
             "/api/staff-invitations/accept", request);
         Assert.Equal(HttpStatusCode.BadRequest, replay.StatusCode);
