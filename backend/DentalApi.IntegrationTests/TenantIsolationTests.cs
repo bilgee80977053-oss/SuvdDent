@@ -6,6 +6,9 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.IdentityModel.Tokens;
 using DentalApi.Data;
+using DentalApi.Controllers;
+using Microsoft.OpenApi;
+using Swashbuckle.AspNetCore.Swagger;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -13,6 +16,19 @@ namespace DentalApi.IntegrationTests;
 
 public sealed class TenantIsolationTests
 {
+    private static void AssertProfileContract(DentalApiFactory app, HttpMethod method, JsonElement body)
+    {
+        string[] fields = ["address", "dateOfBirth", "fullName", "id", "phone"];
+        Assert.Equal(fields, body.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal).ToArray());
+        using var scope = app.Services.CreateScope();
+        var document = scope.ServiceProvider.GetRequiredService<ISwaggerProvider>().GetSwagger("v1");
+        var ok = document.Paths["/api/Patients/me"].Operations![method].Responses!["200"];
+        var schema = Assert.IsType<OpenApiSchemaReference>(ok.Content!["application/json"].Schema);
+        Assert.Equal(nameof(MyPatientResponse), schema.Reference.Id);
+        var properties = document.Components!.Schemas![nameof(MyPatientResponse)].Properties!;
+        Assert.Equal(fields, properties.Keys.Order(StringComparer.Ordinal).ToArray());
+    }
+
     [Fact]
     public async Task Patient_reads_only_own_profile_despite_foreign_query_and_headers()
     {
@@ -26,6 +42,7 @@ public sealed class TenantIsolationTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.True(response.Headers.CacheControl?.NoStore);
         var profile = await response.Content.ReadFromJsonAsync<JsonElement>();
+        AssertProfileContract(app, HttpMethod.Get, profile);
         Assert.Equal(21, profile.GetProperty("id").GetInt32());
         Assert.Equal("Patient A", profile.GetProperty("fullName").GetString());
         Assert.Equal("Synthetic A", profile.GetProperty("address").GetString());
@@ -53,6 +70,7 @@ public sealed class TenantIsolationTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.True(response.Headers.CacheControl?.NoStore);
         var updated = await response.Content.ReadFromJsonAsync<JsonElement>();
+        AssertProfileContract(app, HttpMethod.Put, updated);
         Assert.False(updated.TryGetProperty("medicalNotes", out _));
         Assert.False(updated.TryGetProperty("allergies", out _));
         using (var scope = app.Services.CreateScope())
@@ -71,6 +89,7 @@ public sealed class TenantIsolationTests
         using var bResponse = await bClient.GetAsync("/api/Patients/me");
         Assert.Equal(HttpStatusCode.OK, bResponse.StatusCode);
         var bProfile = await bResponse.Content.ReadFromJsonAsync<JsonElement>();
+        AssertProfileContract(app, HttpMethod.Get, bProfile);
         Assert.Equal(22, bProfile.GetProperty("id").GetInt32());
         Assert.Equal("Patient B", bProfile.GetProperty("fullName").GetString());
     }
