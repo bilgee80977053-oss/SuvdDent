@@ -36,6 +36,8 @@ class _DirectorCatalogScreenState extends State<DirectorCatalogScreen> {
   int? _selectedDoctor;
   DirectorDoctorServiceCatalog? _links;
   String? _directoryError;
+  DirectorLocation? _location;
+  String? _locationError;
   bool _loadingDoctors = false;
   bool _loadingOverview = false;
 
@@ -47,6 +49,8 @@ class _DirectorCatalogScreenState extends State<DirectorCatalogScreen> {
 
   void _resetDirectory() {
     _search.clear();
+    _location = null;
+    _locationError = null;
     _invitation = null;
     _staffActive = null;
     _staffFailed = false;
@@ -640,7 +644,13 @@ class _DirectorCatalogScreenState extends State<DirectorCatalogScreen> {
       barrierDismissible: false,
       builder: (_) => _DirectorServiceDialog(api: api, existing: existing),
     );
-    if (!mounted || saved != true) return;
+    if (!mounted) return;
+    if (!api.authenticated) {
+      _logout();
+      setState(() => _error = 'Захирлын эрхээр дахин нэвтэрнэ үү.');
+      return;
+    }
+    if (saved != true) return;
     await _reload();
     if (mounted && _error == null) {
       setState(() => _notice = 'Үйлчилгээний бүртгэл шинэчлэгдлээ.');
@@ -709,6 +719,45 @@ class _DirectorCatalogScreenState extends State<DirectorCatalogScreen> {
     ),
   );
 
+  Future<void> _readOrConfirmZone([DirectorLocation? snapshot]) async {
+    if (!_signedIn || _busy) return;
+    if (snapshot != null) {
+      final accepted = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          scrollable: true,
+          title: const Text('Цагийн бүс батлах уу?'),
+          content: Text('${snapshot.address}\n${snapshot.suggested}\n'
+              'Эмнэлгийн хаяг болон захиалгын цагийн бүсийг нягтална уу.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Болих')),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Батлах')),
+          ],
+        ),
+      );
+      if (!mounted || accepted != true || !identical(snapshot, _location)) return;
+    }
+    await _run(() async {
+      _location = null;
+      _locationError = null;
+      try {
+        final row = snapshot == null
+            ? await api.location()
+            : await api.confirmZone(snapshot);
+        if (mounted && api.authenticated) _location = row;
+      } catch (error) {
+        if (error is ApiFailure && error.status == 403) api.logout();
+        if (!api.authenticated) {
+          _error = 'Захирлын эрхээр дахин нэвтэрнэ үү.';
+          return;
+        }
+        _locationError = error is ApiFailure && error.status == 409
+            ? 'Байршил өөрчлөгдсөн байна. Дахин уншиж шалгана уу.'
+            : 'Цагийн бүсийн төлөвийг баталгаажуулж чадсангүй.';
+      }
+    });
+  }
+
   Widget _catalog() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
@@ -728,6 +777,42 @@ class _DirectorCatalogScreenState extends State<DirectorCatalogScreen> {
         label: const Text('Жагсаалтыг шинэчлэх'),
       ),
       const SizedBox(height: 20),
+      OutlinedButton.icon(
+        onPressed: _busy ? null : () => _readOrConfirmZone(),
+        icon: const Icon(Icons.location_on_outlined),
+        label: Text(_locationError == null
+            ? 'Эмнэлгийн байршил, цагийн бүс'
+            : 'Байршлыг дахин унших'),
+      ),
+      if (_locationError != null)
+        Semantics(liveRegion: true, child: Text(_locationError!)),
+      if (_location case final row?)
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(row.address?.trim().isNotEmpty == true
+                    ? row.address! : 'Хаяг бүртгэгдээгүй.'),
+                Text([row.codes.$1, row.codes.$2, row.codes.$3].whereType<String>().join(' · ')),
+                if (row.effective != null)
+                  Text('Баталгаажсан цагийн бүс: ${row.effective}')
+                else ...[
+                  Text('Баталгаажаагүй цагийн бүс: ${row.candidate}'),
+                  if (row.suggested != null) Text('Серверийн санал: ${row.suggested}'),
+                  if (row.canConfirm)
+                    FilledButton(
+                      onPressed: _busy ? null : () => _readOrConfirmZone(row),
+                      child: const Text('Цагийн бүс баталгаажуулах'),
+                    )
+                  else
+                    const Text('Байршил эсвэл цагийн бүсийн санал дутуу байна.'),
+                ],
+              ],
+            ),
+          ),
+        ),
       if (_services.isEmpty)
         const Card(
           child: Padding(
@@ -842,6 +927,9 @@ class _DirectorServiceDialogState extends State<_DirectorServiceDialog> {
   late final TextEditingController _aftercare;
   bool _busy = false;
   String? _error;
+  late DirectorService? _baseline = widget.existing;
+  DirectorService? _changed;
+  bool _readFailed = false;
 
   @override
   void initState() {
@@ -862,8 +950,22 @@ class _DirectorServiceDialogState extends State<_DirectorServiceDialog> {
     super.dispose();
   }
 
-  Future<void> _save() async {
-    if (_busy || !_form.currentState!.validate()) return;
+  void _useServerValues() {
+    final row = _changed!;
+    _name.text = row.name;
+    _description.text = row.description;
+    _min.text = row.minPrice.toString();
+    _max.text = row.maxPrice?.toString() ?? '';
+    _aftercare.text = row.aftercareText ?? '';
+    setState(() {
+      _baseline = row;
+      _changed = null;
+      _error = null;
+    });
+  }
+
+  Future<void> _save({bool checkOnly = false}) async {
+    if (_busy || _changed != null || !_form.currentState!.validate()) return;
     final low = int.parse(_min.text.trim());
     final high = _max.text.trim().isEmpty ? null : int.parse(_max.text.trim());
     if (high != null && high < low) {
@@ -874,9 +976,27 @@ class _DirectorServiceDialogState extends State<_DirectorServiceDialog> {
       _busy = true;
       _error = null;
     });
+    var reading = _baseline != null;
     try {
+      final before = _baseline;
+      if (before != null) {
+        // Preflight avoids a known conflict. PUT checks the same snapshot atomically.
+        final row = await widget.api.readService(before.id);
+        if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+        _readFailed = false;
+        reading = false;
+        if (row.name != before.name || row.description != before.description ||
+            row.minPrice != before.minPrice || row.maxPrice != before.maxPrice ||
+            row.aftercareText != before.aftercareText || row.isActive != before.isActive) {
+          _changed = row;
+          _error = 'Үйлчилгээ өөрчлөгдсөн тул хадгалаагүй. Серверийн утгыг авбал таны засвар солигдоно.';
+          return;
+        }
+      }
+      if (checkOnly) return;
       await widget.api.saveService(
         id: widget.existing?.id,
+        expected: before,
         name: _name.text,
         description: _description.text,
         minPrice: low,
@@ -884,10 +1004,22 @@ class _DirectorServiceDialogState extends State<_DirectorServiceDialog> {
         aftercareText: _aftercare.text,
       );
       if (mounted) Navigator.of(context).pop(true);
-    } on ApiFailure catch (ex) {
-      if (mounted) setState(() => _error = ex.message);
-    } catch (_) {
-      if (mounted) setState(() => _error = 'Хадгалалт баталгаажаагүй. Жагсаалтыг шалгана уу.');
+    } catch (error) {
+      if (!mounted) return;
+      if (error is ApiFailure && (error.status == 401 || error.status == 403)) {
+        widget.api.logout();
+        Navigator.pop(context, false);
+        return;
+      }
+      if (!reading && _baseline != null && error is ApiFailure && error.status == 409) {
+        _readFailed = true;
+        _error = 'Засвар зөрчилтэй тул хадгалаагүй. Серверийн мэдээлэл болон нэрийг дахин шалгана уу.';
+        return;
+      }
+      _readFailed = reading;
+      _error = reading
+          ? 'Үйлчилгээг шалгаж чадсангүй. Засвар илгээгээгүй.'
+          : error is ApiFailure ? error.message : 'Хадгалалт баталгаажаагүй. Жагсаалтыг шалгана уу.';
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -903,7 +1035,12 @@ class _DirectorServiceDialogState extends State<_DirectorServiceDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
+  Widget build(BuildContext context) => PopScope<bool>(
+    canPop: !_busy,
+    child: _dialog(context),
+  );
+
+  Widget _dialog(BuildContext context) => AlertDialog(
     title: Text(widget.existing == null ? 'Үйлчилгээ бүртгэх' : 'Үйлчилгээ засах'),
     content: SizedBox(
       width: 520,
@@ -958,22 +1095,34 @@ class _DirectorServiceDialogState extends State<_DirectorServiceDialog> {
                 maxLines: 4,
                 decoration: const InputDecoration(labelText: 'Дараах арчилгааны заавар'),
               ),
-              if (_error != null)
-                Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
             ],
           ),
         ),
       ),
     ),
     actions: [
+      if (_busy) const CircularProgressIndicator(),
+      if (_error != null)
+        Semantics(liveRegion: true, child: Text(_error!)),
       TextButton(
         onPressed: _busy ? null : () => Navigator.pop(context, false),
         child: const Text('Болих'),
       ),
-      FilledButton(
-        onPressed: _busy ? null : _save,
-        child: const Text('Хадгалах'),
-      ),
+      if (_changed != null)
+        OutlinedButton(
+          onPressed: _busy ? null : _useServerValues,
+          child: const Text('Серверийн утгыг авах'),
+        )
+      else if (_readFailed)
+        OutlinedButton(
+          onPressed: _busy ? null : () => _save(checkOnly: true),
+          child: const Text('Дахин шалгах'),
+        )
+      else
+        FilledButton(
+          onPressed: _busy ? null : () => _save(),
+          child: const Text('Хадгалах'),
+        ),
     ],
   );
 }

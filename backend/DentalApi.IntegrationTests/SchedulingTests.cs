@@ -35,6 +35,47 @@ public sealed class SchedulingTests
         await db.SaveChangesAsync();
         return app;
     }
+    [Fact]
+    public async Task Director_service_update_checks_snapshot_and_preserves_newer_values()
+    {
+        using var app = await App();
+        using var director = await app.AsAsync(15);
+        using var doctor = await app.AsAsync(13);
+        const string path = "/api/admin/services/51";
+        var original = await director.GetFromJsonAsync<JsonElement>(path);
+        var edit = new
+        {
+            name = "Synthetic service A", description = "Updated", minPrice = 100,
+            maxPrice = 200, aftercareText = "Synthetic only", expected = original
+        };
+        using var denied = await doctor.PutAsJsonAsync(path, edit);
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        using var foreign = await director.PutAsJsonAsync("/api/admin/services/61", edit);
+        Assert.Equal(HttpStatusCode.NotFound, foreign.StatusCode);
+        using var invalid = await director.PutAsJsonAsync(path, edit with { maxPrice = 99 });
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        using var partial = await director.PutAsJsonAsync(path,
+            edit with { expected = JsonSerializer.SerializeToElement(new { minPrice = 0 }) });
+        Assert.Equal(HttpStatusCode.BadRequest, partial.StatusCode);
+
+        using var saved = await director.PutAsJsonAsync(path, edit);
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        var current = await saved.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(100, current.GetProperty("minPrice").GetInt64());
+        Assert.Equal("Updated", current.GetProperty("description").GetString());
+        using var stale = await director.PutAsJsonAsync(path, edit with { minPrice = 101 });
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        Assert.Equal(current.GetRawText(), (await director.GetFromJsonAsync<JsonElement>(path)).GetRawText());
+
+        using var deactivated = await director.PostAsync(path + "/deactivate", null);
+        Assert.Equal(HttpStatusCode.OK, deactivated.StatusCode);
+        using var changed = await director.PutAsJsonAsync(path, edit with { expected = current, minPrice = 102 });
+        Assert.Equal(HttpStatusCode.Conflict, changed.StatusCode);
+        var inactive = await director.GetFromJsonAsync<JsonElement>(path);
+        Assert.False(inactive.GetProperty("isActive").GetBoolean());
+        Assert.Equal(100, inactive.GetProperty("minPrice").GetInt64());
+    }
+
     private static async Task<T> Get<T>(HttpClient client, string url)
     {
         using var response = await client.GetAsync(url);

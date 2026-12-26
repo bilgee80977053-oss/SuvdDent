@@ -55,8 +55,14 @@ class DirectorCatalogApi {
     final request = http.Request(method, uri)
       ..headers['Accept'] = 'application/json';
     final directoryRead = method == 'GET' &&
-        (path.startsWith('/api/admin/Doctors') || path.startsWith('/api/admin/staff/doctors'));
+        (path.startsWith('/api/admin/Doctors') ||
+            path.startsWith('/api/admin/staff/doctors') ||
+            path.startsWith('/api/admin/services/'));
     if (directoryRead) {
+      request.followRedirects = false;
+      request.headers['Cache-Control'] = 'no-store';
+    }
+    if (path.startsWith('/api/Clinic/me/')) {
       request.followRedirects = false;
       request.headers['Cache-Control'] = 'no-store';
     }
@@ -67,7 +73,7 @@ class DirectorCatalogApi {
     }
     http.Response response;
     try {
-      if (directoryRead) {
+      if (directoryRead || path.startsWith('/api/Clinic/me/')) {
         response = await client
             .send(request)
             .then(http.Response.fromStream)
@@ -96,6 +102,24 @@ class DirectorCatalogApi {
     } on FormatException {
       throw const ApiFailure('Серверийн хариу буруу байна.');
     }
+  }
+
+  Future<DirectorLocation> location() async => DirectorLocation.fromJson(
+    object(await _call('GET', '/api/Clinic/me/location')),
+  );
+
+  Future<DirectorLocation> confirmZone(DirectorLocation current) async {
+    if (!current.canConfirm) throw const ApiFailure('Байршлыг шалгана уу.');
+    final row = DirectorLocation.fromJson(object(await _call(
+      'POST',
+      '/api/Clinic/me/timezone-confirmation',
+      body: {'version': current.version, 'timeZoneId': current.suggested},
+    )));
+    if (row.effective != current.suggested || row.version == current.version ||
+        row.address != current.address || row.codes != current.codes) {
+      throw const ApiFailure('Цагийн бүсийг дахин шалгана уу.');
+    }
+    return row;
   }
 
   Future<void> login(String identifier, String password) async {
@@ -366,7 +390,18 @@ class DirectorCatalogApi {
     return response;
   }
 
+  Future<DirectorService> readService(int id) async {
+    if (id <= 0) throw const ApiFailure('Үйлчилгээний дугаар буруу байна.');
+    final data = await _call('GET', '/api/admin/services/$id');
+    final row = DirectorService.fromJson(object(data));
+    if (row.id != id || row.clinicId != settings.clinicId) {
+      throw const ApiFailure('Үйлчилгээний мэдээллийг баталгаажуулж чадсангүй.');
+    }
+    return row;
+  }
+
   Future<DirectorService> saveService({
+    DirectorService? expected,
     int? id,
     required String name,
     required String description,
@@ -374,11 +409,24 @@ class DirectorCatalogApi {
     int? maxPrice,
     String? aftercareText,
   }) async {
+    if (expected != null &&
+        (expected.id != id || expected.clinicId != settings.clinicId)) {
+      throw const ApiFailure('Үйлчилгээний мэдээлэл зөрүүтэй байна.');
+    }
     final result = await _call(
       id == null ? 'POST' : 'PUT',
       id == null ? '/api/admin/services' : '/api/admin/services/$id',
       accepted: id == null ? const {201} : const {200},
       body: {
+        if (expected != null)
+          'expected': {
+            'name': expected.name,
+            'description': expected.description,
+            'minPrice': expected.minPrice,
+            'maxPrice': expected.maxPrice,
+            'aftercareText': expected.aftercareText,
+            'isActive': expected.isActive,
+          },
         'name': name.trim(),
         'description': description.trim(),
         'minPrice': minPrice,
@@ -572,4 +620,30 @@ class DirectorStaffAccount {
     isActive: json['isActive'] as bool,
     isEmailVerified: json['isEmailVerified'] as bool,
   );
+}
+
+class DirectorLocation {
+  final String version, candidate;
+  final String? address, suggested, effective;
+  final (String?, String?, String?) codes;
+
+  DirectorLocation.fromJson(Json data)
+      : version = text(data, 'version'),
+        candidate = text(data, 'candidateTimeZoneId'),
+        address = data['addressLine'] as String?,
+        suggested = data['suggestedTimeZoneId'] as String?,
+        effective = data['effectiveTimeZoneId'] as String?,
+        codes = (data['countryCode'] as String?, data['provinceOrCapitalCode'] as String?,
+            data['soumOrDistrictCode'] as String?) {
+    final status = number(data, 'timeZoneStatus');
+    if (version.isEmpty || (status != 0 && status != 1) ||
+        (status == 0 && effective != null) ||
+        (status == 1 && (effective == null || effective!.trim().isEmpty))) {
+      throw const FormatException();
+    }
+  }
+
+  bool get canConfirm => effective == null &&
+      [codes.$1, codes.$2, codes.$3, address, suggested]
+          .every((v) => v != null && v.trim().isNotEmpty);
 }
