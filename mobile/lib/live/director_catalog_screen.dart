@@ -32,6 +32,29 @@ class _DirectorCatalogScreenState extends State<DirectorCatalogScreen> {
   List<DirectorService> _services = const [];
   List<DirectorDoctor> _doctors = const [];
   bool _doctorsLoaded = false;
+  final _search = TextEditingController();
+  int? _selectedDoctor;
+  DirectorDoctorServiceCatalog? _links;
+  String? _directoryError;
+  bool _loadingDoctors = false;
+  bool _loadingOverview = false;
+
+  bool _matchesDoctor(DirectorDoctor doctor) {
+    final query = _search.text.trim().toLowerCase();
+    return doctor.fullName.toLowerCase().contains(query) ||
+        doctor.specialty.toLowerCase().contains(query);
+  }
+
+  void _resetDirectory() {
+    _search.clear();
+    _doctors = const [];
+    _doctorsLoaded = false;
+    _selectedDoctor = null;
+    _links = null;
+    _directoryError = null;
+    _loadingDoctors = false;
+  }
+
   List<DirectorStaffAccount> _staff = const [];
   bool _staffLoaded = false;
 
@@ -43,6 +66,7 @@ class _DirectorCatalogScreenState extends State<DirectorCatalogScreen> {
 
   @override
   void dispose() {
+    _search.dispose();
     _identifier.dispose();
     _password.dispose();
     api.close();
@@ -71,8 +95,7 @@ class _DirectorCatalogScreenState extends State<DirectorCatalogScreen> {
           if (!api.authenticated) {
             _signedIn = false;
             _services = const [];
-            _doctors = const [];
-            _doctorsLoaded = false;
+            _resetDirectory();
             _staff = const [];
             _staffLoaded = false;
           }
@@ -109,8 +132,7 @@ class _DirectorCatalogScreenState extends State<DirectorCatalogScreen> {
     setState(() {
       _signedIn = false;
       _services = const [];
-      _doctors = const [];
-      _doctorsLoaded = false;
+      _resetDirectory();
       _staff = const [];
       _staffLoaded = false;
       _notice = null;
@@ -120,13 +142,103 @@ class _DirectorCatalogScreenState extends State<DirectorCatalogScreen> {
 
   Future<void> _loadDoctors() async {
     await _run(() async {
-      final rows = await api.doctors();
-      if (!mounted) return;
-      setState(() {
+      _loadingDoctors = true;
+      _selectedDoctor = null;
+      _links = null;
+      _directoryError = null;
+      _doctorsLoaded = false;
+      _doctors = const [];
+      try {
+        final rows = await api.doctors();
+        if (!mounted || !api.authenticated) return;
+        if (rows.isEmpty) _search.clear();
         _doctors = rows;
         _doctorsLoaded = true;
-      });
+      } catch (failure) {
+        if (failure is ApiFailure && failure.status == 403) api.logout();
+        if (!api.authenticated) {
+          _error = 'Захирлын эрхээр дахин нэвтэрнэ үү.';
+        } else {
+          _directoryError = 'Эмчийн жагсаалтыг ачаалж чадсангүй.';
+        }
+      } finally {
+        _loadingDoctors = false;
+      }
     });
+  }
+
+  Future<void> _inspectDoctor(int id) async {
+    await _run(() async {
+      _loadingOverview = true;
+      _selectedDoctor = id;
+      _links = null;
+      _directoryError = null;
+      try {
+        final result = await api.doctorOverview(id);
+        if (!mounted || !api.authenticated) return;
+        if (!_matchesDoctor(result.profile)) _search.clear();
+        _doctors = [
+          for (final row in _doctors) row.id == id ? result.profile : row,
+        ];
+        _links = result.links;
+      } catch (failure) {
+        if (failure is ApiFailure && failure.status == 403) api.logout();
+        _directoryError = 'Эмчийн дэлгэрэнгүй мэдээллийг авч чадсангүй.';
+        if (!api.authenticated) _error = 'Захирлын эрхээр дахин нэвтэрнэ үү.';
+      } finally {
+        _loadingOverview = false;
+      }
+    });
+  }
+
+  Widget _overview(DirectorDoctor doctor) {
+    final links = _links;
+    if (_loadingOverview) {
+      return const LinearProgressIndicator(
+        semanticsLabel: 'Эмчийн мэдээлэл ачаалж байна',
+      );
+    }
+    if (_directoryError != null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Semantics(liveRegion: true, child: Text(_directoryError!)),
+          OutlinedButton(
+            onPressed: _busy ? null : () => _inspectDoctor(doctor.id),
+            child: const Text('Дахин оролдох'),
+          ),
+        ],
+      );
+    }
+    final catalog = {for (final service in _services) service.id: service};
+    final assignments = links?.services ?? const <DirectorDoctorService>[];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Ажиллаж эхэлсэн он: ${doctor.practiceStartYear}'),
+        if (doctor.biography?.trim().isNotEmpty == true)
+          Text(doctor.biography!.trim()),
+        const SizedBox(height: 12),
+        Text('Холбосон үйлчилгээ', style: Theme.of(context).textTheme.titleSmall),
+        if (links == null)
+          const Text('Идэвхгүй эмчийн үйлчилгээний жагсаалт харагдахгүй.')
+        else if (assignments.isEmpty)
+          const Text('Үйлчилгээ холбоогүй байна.'),
+        for (final link in assignments) ...[
+          const Divider(),
+          Text(catalog[link.serviceId]?.name ?? 'Үйлчилгээ №${link.serviceId}'),
+          Text('${link.durationMinutes} минут · Өмнө ${link.bufferBeforeMinutes} мин, '
+              'дараа ${link.bufferAfterMinutes} мин'),
+          if (!link.isActive) const Text('Холбоос идэвхгүй'),
+          if (catalog[link.serviceId]?.isActive == false)
+            const Text('Үйлчилгээ идэвхгүй'),
+        ],
+        OutlinedButton(
+          onPressed: _busy ? null : () => _inspectDoctor(doctor.id),
+          child: const Text('Дэлгэрэнгүйг шинэчлэх'),
+        ),
+      ],
+    );
   }
 
   Future<void> _loadStaff() async {
@@ -213,7 +325,7 @@ class _DirectorCatalogScreenState extends State<DirectorCatalogScreen> {
     );
     if (!mounted || saved != true) return;
     await _loadDoctors();
-    if (mounted && _error == null) {
+    if (mounted && _error == null && _doctorsLoaded) {
       setState(() => _notice = hours
           ? 'Эмчийн ажлын цаг шинэчлэгдлээ.'
           : 'Эмчийн мэдээлэл шинэчлэгдлээ.');
@@ -229,7 +341,7 @@ class _DirectorCatalogScreenState extends State<DirectorCatalogScreen> {
     );
     if (!mounted || saved != true) return;
     await _loadDoctors();
-    if (mounted && _error == null) {
+    if (mounted && _error == null && _doctorsLoaded) {
       setState(() => _notice = 'Эмчийн профайл нийтлэгдээгүй төлөвтэй бүртгэгдлээ.');
     }
   }
@@ -247,7 +359,7 @@ class _DirectorCatalogScreenState extends State<DirectorCatalogScreen> {
     );
     if (!mounted || saved != true) return;
     await _loadDoctors();
-    if (mounted && _error == null) {
+    if (mounted && _error == null && _doctorsLoaded) {
       setState(() => _notice = 'Эмчийн үйлчилгээний холбоос хадгалагдлаа.');
     }
   }
@@ -291,9 +403,34 @@ class _DirectorCatalogScreenState extends State<DirectorCatalogScreen> {
         icon: const Icon(Icons.medical_services_outlined),
         label: Text(_doctorsLoaded
             ? 'Эмчийн мэдээлэл шинэчлэх'
+            : _directoryError != null
+            ? 'Эмчийн жагсаалтыг дахин ачаалах'
             : 'Эмчийн жагсаалт харах'),
       ),
+      if (_loadingDoctors)
+        const LinearProgressIndicator(semanticsLabel: 'Эмчийн жагсаалт ачаалж байна'),
+      if (!_doctorsLoaded && _directoryError != null)
+        Semantics(liveRegion: true, child: Text(_directoryError!)),
       if (_doctorsLoaded) ...[
+        if (_doctors.isNotEmpty) ...[
+          TextField(
+            controller: _search,
+            enabled: !_busy,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              labelText: 'Эмчийн нэр, мэргэжлээр хайх',
+              prefixIcon: const Icon(Icons.search),
+              suffixIcon: _search.text.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: 'Хайлтыг арилгах',
+                      onPressed: _busy ? null : () => setState(_search.clear),
+                      icon: const Icon(Icons.clear),
+                    ),
+            ),
+          ),
+          if (!_doctors.any(_matchesDoctor)) const Text('Хайлттай тохирох эмч олдсонгүй.'),
+        ],
         const SizedBox(height: 12),
         if (_doctors.isEmpty)
           const Card(
@@ -303,7 +440,7 @@ class _DirectorCatalogScreenState extends State<DirectorCatalogScreen> {
                   'Захирал эмчийн бүртгэл, цагийн хуваарийг баталгаажуулах шаардлагатай.'),
             ),
           ),
-        for (final doctor in _doctors) ...[
+        for (final doctor in _doctors.where(_matchesDoctor)) ...[
           Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
@@ -324,6 +461,28 @@ class _DirectorCatalogScreenState extends State<DirectorCatalogScreen> {
                   else
                     for (final hour in doctor.workingHours)
                       Text(_workHour(hour)),
+                  TextButton.icon(
+                    onPressed: _busy
+                        ? null
+                        : () {
+                            if (_selectedDoctor == doctor.id) {
+                              setState(() {
+                                _selectedDoctor = null;
+                                _links = null;
+                                _directoryError = null;
+                              });
+                            } else {
+                              _inspectDoctor(doctor.id);
+                            }
+                          },
+                    icon: Icon(_selectedDoctor == doctor.id
+                        ? Icons.expand_less
+                        : Icons.expand_more),
+                    label: Text(_selectedDoctor == doctor.id
+                        ? 'Дэлгэрэнгүйг хаах'
+                        : 'Профайл ба үйлчилгээ'),
+                  ),
+                  if (_selectedDoctor == doctor.id) _overview(doctor),
                   const SizedBox(height: 12),
                   Wrap(
                     spacing: 8,
