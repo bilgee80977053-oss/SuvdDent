@@ -7,8 +7,9 @@ using System.Text.RegularExpressions;
 namespace DentalApi.Contracts;
 
 public record DoctorServiceInput([Range(1, int.MaxValue)] int ServiceId,
-    [Range(1, 1440)] int DurationMinutes, [Range(0, 1439)] int BufferBeforeMinutes,
-    [Range(0, 1439)] int BufferAfterMinutes, bool IsActive = true);
+    [Range(1, 1440)] int DurationMinutes,
+    [property: JsonRequired] [Range(0, 1439)] int BufferBeforeMinutes,
+    [property: JsonRequired] [Range(0, 1439)] int BufferAfterMinutes, bool IsActive = true);
 public record UpdateDoctorServicesRequest(Guid Version,
     [Required, MaxLength(100)] DoctorServiceInput[] Services);
 public record DoctorServicesResponse(int DoctorProfileId, Guid Version, DoctorServiceInput[] Services);

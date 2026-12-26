@@ -27,6 +27,7 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
   final _address = TextEditingController();
   DateTime? _birthDate;
   bool _birthDateProvided = false;
+  bool _reloading = false;
   late final AuthSession? _originalSession;
   late final int? _originalPatientId;
 
@@ -97,6 +98,53 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
       _birthDate = selected;
       _birthDateProvided = true;
     });
+  }
+
+  bool get _hasEdits {
+    final saved = flow.patient;
+    if (saved == null) return false;
+    final dob = saved.dateOfBirth;
+    final savedDate = dob == null || dob.trim().isEmpty
+        ? null
+        : dob.substring(0, dob.length < 10 ? dob.length : 10);
+    return _name.text != saved.fullName ||
+        _phone.text != saved.phone ||
+        _address.text != (saved.address ?? '') ||
+        (_birthDate == null ? null : _date(_birthDate!)) != savedDate;
+  }
+
+  Future<void> _reload() async {
+    if (!_canEdit || _reloading) return;
+    if (_hasEdits) {
+      final replace = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          scrollable: true,
+          title: const Text('Засварыг солих уу?'),
+          content: const Text(
+            'Мэдээллийг дахин ачаалбал таны оруулсан засварыг серверийн мэдээллээр солино.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Засвараа үлдээх'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Сольж ачаалах'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || replace != true || !_canEdit) return;
+    }
+    setState(() => _reloading = true);
+    try {
+      await flow.loadProfile(advance: false);
+      if (mounted && _authenticated && flow.error == null) _loadFields();
+    } finally {
+      if (mounted) setState(() => _reloading = false);
+    }
   }
 
   Future<void> _save() async {
@@ -292,7 +340,7 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
                                 if (flow.busy) ...[
                                   const LinearProgressIndicator(),
                                   const SizedBox(height: 10),
-                                  const Text('Хадгалж байна…'),
+                                  Text(_reloading ? 'Уншиж байна…' : 'Хадгалж байна…'),
                                 ],
                                 if (flow.error != null) ...[
                                   Semantics(
@@ -322,18 +370,7 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
                                 ],
                                 if (!functional) _saveButton(),
                                 OutlinedButton(
-                                  onPressed: _canEdit
-                                      ? () async {
-                                          await flow.loadProfile(
-                                            advance: false,
-                                          );
-                                          if (mounted &&
-                                              _authenticated &&
-                                              flow.error == null) {
-                                            setState(_loadFields);
-                                          }
-                                        }
-                                      : null,
+                                  onPressed: _canEdit ? _reload : null,
                                   child: const Text('Серверээс дахин ачаалах'),
                                 ),
                                 const SizedBox(height: 12),
