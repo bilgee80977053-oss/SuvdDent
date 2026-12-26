@@ -8,7 +8,9 @@ import 'director_catalog_api.dart';
 class DirectorDoctorDialog extends StatefulWidget {
   final DirectorCatalogApi api;
   final DirectorDoctor doctor;
+  final bool combined;
   const DirectorDoctorDialog({
+    this.combined = false,
     super.key,
     required this.api,
     required this.doctor,
@@ -19,6 +21,9 @@ class DirectorDoctorDialog extends StatefulWidget {
 }
 
 class _DirectorDoctorDialogState extends State<DirectorDoctorDialog> {
+  final _intervals = <_HourDraft>[];
+  final _errorKey = GlobalKey();
+  bool _stale = false;
   final _form = GlobalKey<FormState>();
   late final TextEditingController _specialty;
   late final TextEditingController _startYear;
@@ -36,6 +41,13 @@ class _DirectorDoctorDialogState extends State<DirectorDoctorDialog> {
     _biography = TextEditingController(text: doctor.biography ?? '');
     _published = doctor.isPublished;
     _active = doctor.isActive;
+    if (widget.combined) {
+      for (final hour in doctor.workingHours) {
+        _intervals.add(_HourDraft(hour.dayOfWeek,
+            _DirectorHoursDialogState._clock(hour.startMinute),
+            _DirectorHoursDialogState._clock(hour.endMinute)));
+      }
+    }
   }
 
   @override
@@ -46,12 +58,68 @@ class _DirectorDoctorDialogState extends State<DirectorDoctorDialog> {
     super.dispose();
   }
 
+  void _showError(String message) {
+    if (!mounted) return;
+    setState(() => _error = message);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final target = _errorKey.currentContext;
+      if (mounted && target != null) Scrollable.ensureVisible(target);
+    });
+  }
+
+  Widget _week() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      const Divider(),
+      const Text('Долоо хоногийн хуваарь · Эмнэлгийн орон нутгийн цаг (HH:MM). '
+          'Хамт хадгалахад өмнөх хуваарь бүхэлдээ солигдоно.'),
+      if (_intervals.isEmpty)
+        const Text('Хадгалбал ажлын цаггүй болно.'),
+      for (final day in [1, 2, 3, 4, 5, 6, 0]) ...[
+        for (final draft in _intervals.where((row) => row.day == day))
+          Column(
+            key: ObjectKey(draft),
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextFormField(
+                initialValue: draft.start,
+                enabled: !_busy,
+                decoration: InputDecoration(
+                  labelText: '${draft.label} · Эхлэх', hintText: '09:00'),
+                onChanged: (value) => draft.start = value,
+              ),
+              TextFormField(
+                initialValue: draft.end,
+                enabled: !_busy,
+                decoration: InputDecoration(
+                  labelText: '${draft.label} · Дуусах', hintText: '18:00'),
+                onChanged: (value) => draft.end = value,
+              ),
+              TextButton.icon(
+                onPressed: _busy ? null : () => setState(() => _intervals.remove(draft)),
+                icon: const Icon(Icons.remove_circle_outline),
+                label: Text('${draft.label} · Интервал хасах'),
+              ),
+            ],
+          ),
+        OutlinedButton.icon(
+          onPressed: _busy || _intervals.length >= 70
+              ? null
+              : () => setState(() => _intervals.add(_HourDraft(day, '', ''))),
+          icon: const Icon(Icons.add),
+          label: Text('${_DirectorHoursDialogState.days[day]} · Цаг нэмэх'),
+        ),
+      ],
+    ],
+  );
+
   Future<void> _save() async {
-    if (_busy || !_form.currentState!.validate()) return;
+    if (_busy || _stale || !_form.currentState!.validate()) return;
     setState(() { _busy = true; _error = null; });
     try {
       await widget.api.updateDoctorProfile(
         widget.doctor,
+        intervals: widget.combined ? _intervals.map((d) => d.read()).toList() : null,
         specialty: _specialty.text,
         practiceStartYear: int.parse(_startYear.text.trim()),
         biography: _biography.text.trim().isEmpty ? null : _biography.text.trim(),
@@ -60,20 +128,30 @@ class _DirectorDoctorDialogState extends State<DirectorDoctorDialog> {
       );
       if (mounted) Navigator.pop(context, true);
     } on ApiFailure catch (error) {
-      if (mounted) {
-        setState(() => _error = error.status == 409
-            ? 'Эмчийн мэдээлэл өөрчлөгдсөн байна. Жагсаалтыг шинэчлээд дахин оролдоно уу.'
-            : error.message);
+      if (!mounted) return;
+      if (widget.combined && (error.status == 401 || error.status == 403)) {
+        widget.api.logout();
+        Navigator.pop(context, false);
+        return;
       }
+      _stale = widget.combined && error.status == 409;
+      _showError(error.status == 409
+          ? 'Эмчийн мэдээлэл өөрчлөгдсөн байна. Жагсаалтыг шинэчлээд дахин оролдоно уу.'
+          : error.message);
     } catch (_) {
-      if (mounted) setState(() => _error = 'Хадгалалт баталгаажаагүй. Дахин шалгана уу.');
+      _showError('Хадгалалт баталгаажаагүй. Дахин шалгана уу.');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
+  Widget build(BuildContext context) => PopScope<bool>(
+    canPop: !_busy,
+    child: _dialog(context),
+  );
+
+  Widget _dialog(BuildContext context) => AlertDialog(
     title: Text('Эмч: ${widget.doctor.fullName}'),
     content: SizedBox(
       width: 520,
@@ -125,8 +203,13 @@ class _DirectorDoctorDialogState extends State<DirectorDoctorDialog> {
                 value: _active,
                 onChanged: _busy ? null : (value) => setState(() => _active = value),
               ),
+              if (widget.combined) _week(),
               if (_error != null)
-                Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                Semantics(
+                  key: _errorKey,
+                  liveRegion: true,
+                  child: Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                ),
             ],
           ),
         ),
@@ -138,8 +221,8 @@ class _DirectorDoctorDialogState extends State<DirectorDoctorDialog> {
         child: const Text('Болих'),
       ),
       FilledButton(
-        onPressed: _busy ? null : _save,
-        child: const Text('Хадгалах'),
+        onPressed: _busy || _stale ? null : _save,
+        child: Text(widget.combined ? 'Хамт хадгалах' : 'Хадгалах'),
       ),
     ],
   );
@@ -299,4 +382,20 @@ class _DirectorHoursDialogState extends State<DirectorHoursDialog> {
       ),
     ],
   );
+}
+
+class _HourDraft {
+  _HourDraft(this.day, this.start, this.end);
+  final int day;
+  String start, end;
+  String get label => _DirectorHoursDialogState.days[day];
+
+  DirectorWorkingHour read() {
+    final from = _DirectorHoursDialogState._minute(start.trim());
+    final to = _DirectorHoursDialogState._minute(end.trim());
+    if (from == null || to == null || from >= to) {
+      throw ApiFailure('$label гарагийн эхлэх, дуусах цагийг HH:MM хэлбэрээр шалгана уу.', 400);
+    }
+    return DirectorWorkingHour(dayOfWeek: day, startMinute: from, endMinute: to);
+  }
 }
