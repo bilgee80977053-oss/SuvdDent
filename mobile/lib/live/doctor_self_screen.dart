@@ -88,7 +88,9 @@ class _DoctorSelfScreenState extends State<DoctorSelfScreen> {
       builder: (_) => _WeekEditor(profile),
     );
     if (!mounted || epoch != _epoch || hours == null || _busy ||
-        !_api.authenticated || !identical(profile, _profile)) return;
+        !_api.authenticated || !identical(profile, _profile)) {
+      return;
+    }
     setState(() {
       _busy = true;
       _reloadAfterWrite = false;
