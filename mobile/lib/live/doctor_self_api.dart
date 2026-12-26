@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import 'dental_api.dart' show ApiFailure;
-import 'director_catalog_api.dart' show DirectorDoctor;
+import 'director_catalog_api.dart' show DirectorDoctor, DirectorWorkingHour;
 import 'models.dart';
 
 /// Doctor-only session. The server resolves the profile from authenticated claims.
@@ -32,17 +32,21 @@ class DoctorSelfApi {
     _client.close();
   }
 
-  Future<Json> _request(String path, {String? token, Json? login}) async {
+  Future<Json> _request(String path, {
+    String? token,
+    String method = 'GET',
+    Json? body,
+  }) async {
     final generation = _generation;
     final request = http.Request(
-      login == null ? 'GET' : 'POST',
+      method,
       Uri.parse(settings.baseUrl).replace(path: path),
     )..followRedirects = false;
     request.headers['Cache-Control'] = 'no-store';
     if (token != null) request.headers['Authorization'] = 'Bearer $token';
-    if (login != null) {
+    if (body != null) {
       request.headers['Content-Type'] = 'application/json';
-      request.body = jsonEncode(login);
+      request.body = jsonEncode(body);
     }
     final response = await _client.send(request)
         .then(http.Response.fromStream)
@@ -58,7 +62,7 @@ class DoctorSelfApi {
   Future<void> login(String identifier, String password) async {
     logout();
     final generation = _generation;
-    final session = AuthSession.fromJson(await _request('/api/Auth/login', login: {
+    final session = AuthSession.fromJson(await _request('/api/Auth/login', method: 'POST', body: {
       'clinicId': settings.clinicId,
       'identifier': identifier.trim(),
       'password': password,
@@ -80,14 +84,52 @@ class DoctorSelfApi {
   Future<DirectorDoctor> profile() async {
     final token = _token;
     if (token == null) throw const ApiFailure('Дахин нэвтэрнэ үү.', 401);
-    final profile = DirectorDoctor.fromJson(
-      await _request('/api/Doctors/me', token: token),
-    );
+    return _decode(await _request('/api/Doctors/me', token: token));
+  }
+
+  DirectorDoctor _decode(Json data) {
+    final profile = DirectorDoctor.fromJson(data);
     if (profile.id <= 0 || profile.workingHours.any((h) =>
         h.dayOfWeek < 0 || h.dayOfWeek > 6 || h.startMinute < 0 ||
         h.startMinute >= h.endMinute || h.endMinute > 1440)) {
       throw const FormatException();
     }
     return profile;
+  }
+
+  Future<DirectorDoctor> saveHours(
+    DirectorDoctor original,
+    List<DirectorWorkingHour> hours,
+  ) async {
+    final token = _token;
+    if (token == null || !original.isActive || original.version.isEmpty) {
+      throw const ApiFailure('Профайлаа дахин уншина уу.');
+    }
+    final updated = _decode(await _request(
+      '/api/Doctors/me/working-hours',
+      method: 'PUT',
+      token: token,
+      body: {
+        'version': original.version,
+        'intervals': [
+          for (final h in hours)
+            {
+              'dayOfWeek': h.dayOfWeek,
+              'startMinute': h.startMinute,
+              'endMinute': h.endMinute,
+            },
+        ],
+      },
+    ));
+    // The server re-reads after commit. Another edit may already be visible.
+    String signature(List<DirectorWorkingHour> rows) =>
+        (rows.map((h) => '${h.dayOfWeek}:${h.startMinute}:${h.endMinute}')
+            .toList()..sort()).join(',');
+    if (updated.id != original.id || updated.version.isEmpty ||
+        updated.version == original.version ||
+        signature(updated.workingHours) != signature(hours)) {
+      throw const ApiFailure('Хадгалалт баталгаажаагүй.');
+    }
+    return updated;
   }
 }
