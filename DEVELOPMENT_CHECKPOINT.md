@@ -1,5 +1,39 @@
 # Development checkpoint
 
+## #135 verified: M02 invitation status and Doctor self-service (2026-12-26)
+
+Draft [PR #135](https://github.com/bilgee80977053-oss/SuvdDent/pull/135) preserves the #134
+base. [Hosted validation run 51909610706, job 160491598458](https://github.com/bilgee80977053-oss/SuvdDent/actions/runs/51909610706/job/160491598458)
+checked detached product `537219308db875ebdf5d8208ded509d9b12babbc` at workflow
+head `74094e9c35e7135c6d309bc558c745d44ddae342`. Release compiled with zero
+warnings/errors. Backend: 791 PASS / 0 FAIL / 6 opt-in SKIP. Flutter analyzer
+clean; widgets: 322 PASS / 0 FAIL / 0 SKIP. Required targeted cases were
+reported exactly once. Separate synthetic Director HTTP client loopback: 1/1
+PASS; it was not a live Flutter-to-.NET test. Functional and Doctor-mode
+Flutter Web release builds passed. Builds were compiled, not deployed or
+accepted on real devices.
+
+Director invitation-status reads are on demand, own-clinic and metadata-only
+(`isPending`), with no code disclosure or delivery assertion. Doctor self-profile
+and versioned weekly working-hours reads/writes use existing scoped APIs, with
+validation, explicit conflict reload and no automatic write retry. Synthetic
+regressions cover permission boundaries and UI interactions within this slice.
+No migration, mail send, production data, main merge, or Live/Preview deployment.
+
+Phase A remains 25/100; this is scoped feature evidence, not full M01 or M02
+acceptance or an expanded readiness score. Frozen #119 remains separate.
+On #135 exact product, disposable PostgreSQL 18 migration/integrity/concurrency/
+rollback/recovery and authenticated Chromium patient booking/rescheduling/
+cancellation/history remain unrun pending specific operator approval. Actual
+mobile/device QA, broader role/data-flow checks, performance/security targets,
+clinical/business review and production acceptance remain open. At the 17:00
+UB check the Cloud coding lane was still usage-limited; no additional runtime
+work was claimed. Resume authorized integrated functional work on capacity
+return. Production NO-GO.
+
+This documentation-only snapshot preserves the verified product SHA; do not
+treat its separate documentation commits as newly tested runtime candidates.
+
 ## #134 verified and M02 Doctor review pending
 
 [Run 51907912653, job 160486212992](https://github.com/bilgee80977053-oss/SuvdDent/actions/runs/51907912653/job/160486212992)
