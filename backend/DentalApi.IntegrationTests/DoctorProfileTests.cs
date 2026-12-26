@@ -347,6 +347,61 @@ public sealed class DoctorProfileTests
     }
 
     [Fact]
+    public async Task Director_saves_profile_and_hours_together_under_one_version()
+    {
+        using var app = new DoctorApiFactory();
+        await app.SeedAsync();
+        using var director = await app.AsAsync(15);
+        using var doctor = await app.AsAsync(13);
+        const string path = "/api/admin/Doctors/31/profile-and-hours";
+        var original = await ReadAsync(director, "/api/admin/Doctors/31");
+        var beforeA = await app.SnapshotAsync(101);
+        var beforeB = await app.SnapshotAsync(202);
+        var update = new ManageDoctorScheduleRequest
+        {
+            Version = original.Version, Profile = Details(), IsPublished = false, IsActive = true,
+            Intervals = [new(2, 540, 720), new(2, 780, 960)]
+        };
+
+        using var forbidden = await doctor.PutAsJsonAsync(path, update);
+        Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
+        using var foreign = await director.PutAsJsonAsync("/api/admin/Doctors/32/profile-and-hours", update);
+        Assert.Equal(HttpStatusCode.NotFound, foreign.StatusCode);
+        using var incomplete = await director.PutAsJsonAsync(path, new
+        {
+            update.Version, update.Profile, update.IsPublished, update.Intervals
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, incomplete.StatusCode);
+        using var overlap = await director.PutAsJsonAsync(path, update with
+        {
+            Intervals = [new(2, 540, 720), new(2, 660, 780)]
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, overlap.StatusCode);
+        Assert.Equal(beforeA, await app.SnapshotAsync(101));
+
+        using var saved = await director.PutAsJsonAsync(path, update);
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        var result = (await saved.Content.ReadFromJsonAsync<DoctorResponse>())!;
+        Assert.NotEqual(original.Version, result.Version);
+        Assert.Equal(update.Profile.Specialty, result.Specialty);
+        Assert.True(result.IsActive);
+        Assert.False(result.IsPublished);
+        Assert.Equal(update.Intervals, result.WorkingHours);
+
+        using var stale = await director.PutAsJsonAsync(path, update with
+        {
+            Profile = Details("Stale profile"), IsPublished = true, Intervals = []
+        });
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        var current = await ReadAsync(doctor, "/api/Doctors/me");
+        Assert.Equal(result.Version, current.Version);
+        Assert.Equal(result.Specialty, current.Specialty);
+        Assert.False(current.IsPublished);
+        Assert.Equal(update.Intervals, current.WorkingHours);
+        Assert.Equal(beforeB, await app.SnapshotAsync(202));
+    }
+
+    [Fact]
     public async Task Director_hours_and_profile_updates_share_version_and_can_deactivate()
     {
         using var app = new DoctorApiFactory();
