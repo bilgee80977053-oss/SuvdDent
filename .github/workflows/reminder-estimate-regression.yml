@@ -1,5 +1,5 @@
 name: Reminder cutoff and patient estimate refresh
-run-name: Test candidate d7ffaf28696bcc1b151440d66292c11f021b2182
+run-name: Test candidate a2494fe0426f67e30e3536ba51889589590b1e56
 
 on:
   pull_request:
@@ -23,7 +23,7 @@ jobs:
     timeout-minutes: 25
     env:
       BASE_SHA: 267b0ae1b2fbd29f03a08083edba34859e4f897e
-      EXPECTED_SHA: d7ffaf28696bcc1b151440d66292c11f021b2182
+      EXPECTED_SHA: a2494fe0426f67e30e3536ba51889589590b1e56
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -43,17 +43,21 @@ jobs:
           }
           workflow=.github/workflows/reminder-estimate-regression.yml
           test "$(git show -s --format=%P HEAD)" = "$BASE_SHA $REVIEW_HEAD" || fail_guard 'merge parents'
+          original=d7ffaf28696bcc1b151440d66292c11f021b2182
           previous=6af178de4dfabe3863836228dc1521bb620d03ee
-          test "$(git show -s --format=%P "$previous")" = "$EXPECTED_SHA" || fail_guard 'previous parent'
-          test "$(git diff --name-only "$EXPECTED_SHA" "$previous")" = "$workflow" || fail_guard 'previous diff'
-          test "$(git diff --name-only "$previous" "$REVIEW_HEAD")" = "$workflow" || fail_guard 'diagnostic diff'
           diagnostic=b7c41a4063743712925526eb339eb3d17880e723
+          focused=2781391040e1a6ec197e08ba523df5b7f05c66ea
+          test "$(git show -s --format=%P "$original")" = "$BASE_SHA" || fail_guard 'original product ancestry'
+          test "$(git show -s --format=%P "$previous")" = "$original" || fail_guard 'previous parent'
+          test "$(git diff --name-only "$original" "$previous")" = "$workflow" || fail_guard 'previous diff'
           test "$(git show -s --format=%P "$diagnostic")" = "$previous" || fail_guard 'diagnostic parent'
           test "$(git diff --name-only "$previous" "$diagnostic")" = "$workflow" || fail_guard 'prior diagnostic diff'
-          test "$(git diff --name-only "$diagnostic" "$REVIEW_HEAD")" = "$workflow" || fail_guard 'focused diagnostic diff'
-          test "$(git show -s --format=%P "$REVIEW_HEAD")" = "$diagnostic" || fail_guard 'review parent'
+          test "$(git show -s --format=%P "$focused")" = "$diagnostic" || fail_guard 'focused parent'
+          test "$(git diff --name-only "$diagnostic" "$focused")" = "$workflow" || fail_guard 'focused diff'
+          test "$(git show -s --format=%P "$EXPECTED_SHA")" = "$focused" || fail_guard 'fix product parent'
+          test "$(git diff --name-only "$focused" "$EXPECTED_SHA")" = "mobile/lib/live/payment_estimate_screen.dart" || fail_guard 'fix source diff'
+          test "$(git show -s --format=%P "$REVIEW_HEAD")" = "$EXPECTED_SHA" || fail_guard 'review parent'
           test "$(git diff --name-only "$EXPECTED_SHA" "$REVIEW_HEAD")" = "$workflow" || fail_guard 'workflow-only diff'
-          test "$(git show -s --format=%P "$EXPECTED_SHA")" = "$BASE_SHA" || fail_guard 'base ancestry'
           git diff --check "$BASE_SHA" "$REVIEW_HEAD" || fail_guard 'diff check'
           git checkout --detach "$EXPECTED_SHA" || fail_guard 'checkout'
           test "$(git rev-parse HEAD)" = "$EXPECTED_SHA" || fail_guard 'checked-out SHA'
