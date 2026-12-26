@@ -15,12 +15,14 @@ class AppointmentDetailScreen extends StatefulWidget {
     super.key,
     required this.flow,
     required this.appointmentId,
+    this.fromNotices = false,
     this.onCancel,
     this.onReschedule,
   });
 
   final LiveFlowController flow;
   final int appointmentId;
+  final bool fromNotices;
   final Future<bool> Function(Appointment, BuildContext)? onCancel,
       onReschedule;
 
@@ -177,7 +179,8 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
                           child: const Text('Захиалгын цаг шилжүүлэх'),
                         ),
                       ),
-                  if (widget.flow.uncertainCancellations.contains(value.id))
+                  if (!widget.fromNotices &&
+                      widget.flow.uncertainCancellations.contains(value.id))
                     OutlinedButton(
                       onPressed: _acting
                           ? null
@@ -206,7 +209,7 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
                                   api: _api,
                                   appointment: value,
                                   sessionFlow: widget.flow,
-                                  allowEstimateEmail:
+                                  allowEstimateEmail: !widget.fromNotices &&
                                       _api.settings.allowsPaymentEstimateEmail,
                                 ),
                               ),
@@ -219,7 +222,9 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
                 const SizedBox(height: 16),
                 OutlinedButton(
                   onPressed: _acting ? null : () => Navigator.maybePop(context),
-                  child: const Text('Миний цагууд руу буцах'),
+                  child: Text(widget.fromNotices
+                      ? 'Мэдэгдэл рүү буцах'
+                      : 'Миний цагууд руу буцах'),
                 ),
               ],
             ),

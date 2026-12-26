@@ -182,4 +182,58 @@ void main() {
       flow.dispose();
     }
   });
+
+  testWidgets('Notice reads the selected appointment and refreshes on return',
+      (tester) async {
+    var reads = 0;
+    final calls = <String>[];
+    final api = fixture.makeApi((r) {
+      calls.add('${r.method} ${r.url.path}');
+      if (r.url.path == path) {
+        reads++;
+        return fixture.response({
+          'items': [
+            {...item, 'appointmentId': 41},
+            {...item, 'kind': reads == 1 ? 'Rescheduled' : 'Cancelled'},
+          ],
+        });
+      }
+      if (r.url.path == '/api/appointments/42') {
+        expect(r.headers['authorization'], 'Bearer synthetic-test-token');
+        expect(r.headers['cache-control'], 'no-store');
+        expect(r.url.query, isEmpty);
+        return fixture.response({
+          ...fixture.appointmentJson,
+          'id': 42,
+          'status': 'Cancelled',
+          'serviceName': 'Туршилтын үзлэг',
+        });
+      }
+      return functional(r);
+    }, apiSettings: settings);
+    final flow = LiveFlowController(api);
+    await flow.login('synthetic@example.invalid', 'synthetic-password');
+    calls.clear();
+    await tester.pumpWidget(
+      MaterialApp(home: AppointmentNoticesScreen(flow: flow)),
+    );
+    await tester.pumpAndSettle();
+    Future<void> tap(String label) async {
+      final target = find.text(label);
+      await tester.ensureVisible(target);
+      await tester.pumpAndSettle();
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    await tap('№42 захиалгыг харах');
+    expect(find.text('Цуцалсан захиалга'), findsOneWidget);
+    expect(find.text('Туршилтын үзлэг'), findsOneWidget);
+    expect(find.text('Захиалга цуцлах'), findsNothing);
+    await tap('Мэдэгдэл рүү буцах');
+    expect(find.text('Захиалга цуцлагдсан'), findsOneWidget);
+    expect(calls, ['GET $path', 'GET /api/appointments/42', 'GET $path']);
+    await tester.pumpWidget(const SizedBox());
+    flow.dispose();
+  });
 }

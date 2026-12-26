@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../app/clinical_widgets.dart';
+import 'appointment_detail_screen.dart';
 import 'dental_api.dart';
 import 'live_flow_controller.dart';
 import 'live_presentation.dart';
@@ -68,6 +69,25 @@ class _AppointmentNoticesScreenState extends State<AppointmentNoticesScreen> {
     } finally {
       if (mounted && _authorized) setState(() => _loading = false);
     }
+  }
+
+  Future<void> _openAppointment(AppointmentNotice notice) async {
+    if (!_authorized ||
+        widget.flow.busy ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => AppointmentDetailScreen(
+          flow: widget.flow,
+          appointmentId: notice.appointmentId,
+          fromNotices: true,
+        ),
+      ),
+    );
+    // The appointment may have changed since the notice was loaded.
+    if (mounted && _authorized) await _load();
   }
 
   void _openSettings() {
@@ -151,6 +171,11 @@ class _AppointmentNoticesScreenState extends State<AppointmentNoticesScreen> {
                             const SizedBox(height: 4),
                             Text(
                               'Захиалгын эхлэх цаг: ${LiveLabels.instant(item.appointmentStartUtc, item.clinicTimeZoneId)}',
+                            ),
+                            TextButton.icon(
+                              onPressed: () => _openAppointment(item),
+                              icon: const Icon(Icons.event_note_outlined),
+                              label: Text('№${item.appointmentId} захиалгыг харах'),
                             ),
                           ],
                         ),
