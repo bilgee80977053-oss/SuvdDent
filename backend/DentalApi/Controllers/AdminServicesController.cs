@@ -25,7 +25,28 @@ public sealed class AdminServicesController(AppDbContext db) : ControllerBase
         [property: JsonRequired]
         [Range(typeof(long), "0", "1000000000")] long MinPrice,
         [Range(typeof(long), "0", "1000000000")] long? MaxPrice,
-        [MaxLength(2500)] string? AftercareText);
+        [MaxLength(2500)] string? AftercareText)
+    {
+        // PUT only. Omission retains legacy semantics. Explicit null is not an opt-out.
+        private ServiceSnapshot? _expected;
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public ServiceSnapshot? Expected
+        {
+            get => _expected;
+            init => _expected = value ?? throw new System.Text.Json.JsonException();
+        }
+    }
+
+    // Compare the original projection verbatim, including empty descriptions and nullable fields.
+    public sealed record ServiceSnapshot
+    {
+        public required string Name { get; init; }
+        public required string Description { get; init; }
+        public required long MinPrice { get; init; }
+        public required long? MaxPrice { get; init; }
+        public required string? AftercareText { get; init; }
+        public required bool IsActive { get; init; }
+    }
 
     private int ClinicId => int.Parse(User.FindFirst("clinicId")!.Value);
 
@@ -101,7 +122,8 @@ public sealed class AdminServicesController(AppDbContext db) : ControllerBase
         if (serviceId <= 0) return BadRequest();
         var problem = Validation(input);
         if (problem != null) return BadRequest(new { message = problem });
-        var row = await db.Services.SingleOrDefaultAsync(
+        var services = input.Expected is null ? db.Services.AsQueryable() : db.Services.AsNoTracking();
+        var row = await services.SingleOrDefaultAsync(
             s => s.Id == serviceId && s.ClinicId == ClinicId, cancellationToken);
         if (row is null) return NotFound();
 
@@ -116,7 +138,30 @@ public sealed class AdminServicesController(AppDbContext db) : ControllerBase
         row.MinPrice = input.MinPrice;
         row.MaxPrice = input.MaxPrice;
         row.AftercareText = input.AftercareText?.Trim();
-        await db.SaveChangesAsync(cancellationToken);
+
+        if (input.Expected is { } expected)
+        {
+            // The predicate and write must execute in the same statement.
+            var changed = await db.Services
+                .Where(s => s.ClinicId == ClinicId && s.Id == serviceId &&
+                    s.Name == expected.Name && s.Description == expected.Description &&
+                    s.MinPrice == expected.MinPrice && s.MaxPrice == expected.MaxPrice &&
+                    s.AftercareText == expected.AftercareText && s.IsActive == expected.IsActive)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(s => s.Name, name)
+                    .SetProperty(s => s.Description, row.Description)
+                    .SetProperty(s => s.MinPrice, input.MinPrice)
+                    .SetProperty(s => s.MaxPrice, input.MaxPrice)
+                    .SetProperty(s => s.AftercareText, row.AftercareText), cancellationToken);
+            if (changed != 1)
+                return Conflict(new { message = "Үйлчилгээ өөрчлөгдсөн байна. Дахин уншина уу." });
+
+            row.IsActive = expected.IsActive;
+        }
+        else
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
         return Ok(ServiceProjection(row));
     }
 
