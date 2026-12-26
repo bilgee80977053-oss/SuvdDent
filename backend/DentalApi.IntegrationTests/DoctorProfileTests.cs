@@ -26,6 +26,33 @@ public sealed class DoctorProfileTests
     }
 
     [Fact]
+    public async Task Director_profile_requires_explicit_publication_and_activation()
+    {
+        using var app = new DoctorApiFactory();
+        await app.SeedAsync();
+        using var director = await app.AsAsync(15);
+        const string path = "/api/admin/Doctors/31";
+        var current = await ReadAsync(director, path);
+        Assert.True(current.IsPublished && current.IsActive);
+        var before = await app.SnapshotAsync(101);
+        using var missingActive = await director.PutAsJsonAsync(path,
+            new { current.Version, profile = Details(), isPublished = true });
+        using var missingPublished = await director.PutAsJsonAsync(path,
+            new { current.Version, profile = Details(), isActive = true });
+        Assert.Equal(HttpStatusCode.BadRequest, missingActive.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, missingPublished.StatusCode);
+        Assert.Equal(before, await app.SnapshotAsync(101));
+
+        using var saved = await director.PutAsJsonAsync(path,
+            new ManageDoctorRequest(current.Version, Details(), false, false));
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        var updated = await ReadAsync(director, path);
+        Assert.False(updated.IsPublished);
+        Assert.False(updated.IsActive);
+        Assert.NotEqual(current.Version, updated.Version);
+    }
+
+    [Fact]
     public async Task Catalog_exposes_only_own_active_published_doctors_without_private_fields()
     {
         using var app = new DoctorApiFactory();

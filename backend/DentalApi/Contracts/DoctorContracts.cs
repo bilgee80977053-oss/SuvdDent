@@ -16,7 +16,7 @@ public record CreateDoctorRequest(
 
 public record UpdateDoctorRequest(Guid Version, [Required] DoctorDetails Profile);
 public record ManageDoctorRequest(Guid Version, [Required] DoctorDetails Profile,
-    bool IsPublished, bool IsActive);
+    [property: JsonRequired] bool IsPublished, [property: JsonRequired] bool IsActive);
 
 // Sunday and midnight are valid explicit zeros, never defaults for missing JSON.
 public record WorkingHoursInput(
