@@ -51,7 +51,9 @@ public sealed class NotificationProcessor(AppDbContext db, TimeProvider clock,
         var correctStatus = row.Event == NotificationEvent.Cancelled
             ? appointment.Status == AppointmentStatus.Cancelled
             : appointment.Status == AppointmentStatus.Confirmed;
-        if (!eligible || !correctStatus || (row.Event == NotificationEvent.Reminder && appointment.StartUtc.UtcTicks <= now))
+        // Row and appointment lock waits can cross the start time after the due-row scan.
+        if (!eligible || !correctStatus ||
+            (row.Event == NotificationEvent.Reminder && appointment.StartUtc.UtcTicks <= clock.GetUtcNow().UtcTicks))
             row.State = NotificationState.Suppressed;
         else
         {

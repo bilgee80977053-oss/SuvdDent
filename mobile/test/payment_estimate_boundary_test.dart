@@ -135,6 +135,41 @@ void main() {
     },
   );
 
+  testWidgets('refresh hides stale prices until explicit read recovery', (
+    tester,
+  ) async {
+    final calls = <String>[];
+    final api = (await tester.runAsync(
+      () => patient((request) {
+        calls.add('${request.method} ${request.url.path}');
+        if (calls.length == 2) return http.Response('unavailable', 503);
+        return jsonReply({
+          ...quote(),
+          if (calls.length > 2) 'maxPriceMnt': 700,
+        });
+      }),
+    ))!;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PaymentEstimateScreen(api: api, appointment: appointment(41, 5)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('300 ₮ – 500 ₮'), findsOneWidget);
+    expect(calls, hasLength(1));
+
+    await tester.tap(find.text('Урьдчилсан үнийг дахин шалгах'));
+    await tester.pumpAndSettle();
+    expect(find.text('300 ₮ – 500 ₮'), findsNothing);
+    expect(calls, hasLength(2));
+
+    await tester.tap(find.text('Дахин оролдох'));
+    await tester.pumpAndSettle();
+    expect(find.text('300 ₮ – 700 ₮'), findsOneWidget);
+    expect(find.textContaining('төлбөр төлөх нэхэмжлэх биш'), findsOneWidget);
+    expect(calls, List.filled(3, 'GET /api/appointments/41/payment-estimate'));
+  });
+
   testWidgets('switching appointments never displays a late old estimate', (
     tester,
   ) async {

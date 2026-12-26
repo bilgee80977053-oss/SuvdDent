@@ -1,0 +1,279 @@
+name: Reminder cutoff and patient estimate refresh
+run-name: Test candidate a2494fe0426f67e30e3536ba51889589590b1e56
+
+on:
+  pull_request:
+    branches: [review/hours-profile-137]
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    if: >-
+      github.repository == 'bilgee80977053-oss/SuvdDent' &&
+      github.event.repository.private == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.draft == true &&
+      github.head_ref == 'review/reminder-estimate-138' &&
+      github.event.pull_request.base.sha == '267b0ae1b2fbd29f03a08083edba34859e4f897e' &&
+      github.base_ref == 'review/hours-profile-137'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      BASE_SHA: 267b0ae1b2fbd29f03a08083edba34859e4f897e
+      EXPECTED_SHA: a2494fe0426f67e30e3536ba51889589590b1e56
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 30
+          persist-credentials: false
+      # The event base SHA can be stale. Check both actual PR parents before running any candidate code.
+      - name: Verify merge parents and workflow-only commit before testing product
+        shell: bash
+        env:
+          REVIEW_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          fail_guard() {
+            echo "::error::Profile and service guard failed: $1" >&2
+            exit 1
+          }
+          workflow=.github/workflows/reminder-estimate-regression.yml
+          test "$(git show -s --format=%P HEAD)" = "$BASE_SHA $REVIEW_HEAD" || fail_guard 'merge parents'
+          original=d7ffaf28696bcc1b151440d66292c11f021b2182
+          previous=6af178de4dfabe3863836228dc1521bb620d03ee
+          diagnostic=b7c41a4063743712925526eb339eb3d17880e723
+          focused=2781391040e1a6ec197e08ba523df5b7f05c66ea
+          test "$(git show -s --format=%P "$original")" = "$BASE_SHA" || fail_guard 'original product ancestry'
+          test "$(git show -s --format=%P "$previous")" = "$original" || fail_guard 'previous parent'
+          test "$(git diff --name-only "$original" "$previous")" = "$workflow" || fail_guard 'previous diff'
+          test "$(git show -s --format=%P "$diagnostic")" = "$previous" || fail_guard 'diagnostic parent'
+          test "$(git diff --name-only "$previous" "$diagnostic")" = "$workflow" || fail_guard 'prior diagnostic diff'
+          test "$(git show -s --format=%P "$focused")" = "$diagnostic" || fail_guard 'focused parent'
+          test "$(git diff --name-only "$diagnostic" "$focused")" = "$workflow" || fail_guard 'focused diff'
+          test "$(git show -s --format=%P "$EXPECTED_SHA")" = "$focused" || fail_guard 'fix product parent'
+          test "$(git diff --name-only "$focused" "$EXPECTED_SHA")" = "mobile/lib/live/payment_estimate_screen.dart" || fail_guard 'fix source diff'
+          test "$(git show -s --format=%P "$REVIEW_HEAD")" = "$EXPECTED_SHA" || fail_guard 'review parent'
+          test "$(git diff --name-only "$EXPECTED_SHA" "$REVIEW_HEAD")" = "$workflow" || fail_guard 'workflow-only diff'
+          git diff --check "$BASE_SHA" "$REVIEW_HEAD" || fail_guard 'diff check'
+          git checkout --detach "$EXPECTED_SHA" || fail_guard 'checkout'
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA" || fail_guard 'checked-out SHA'
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: '10.0.405'
+      - name: Run offline backend regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          if [[ -v NEXORA_PG_TEST_CONNECTION || -v PGPASSWORD || -v SUVDDENT_CLOUD_CI_PG || -v SUVDDENT_REHEARSAL_SOCKET || -v SUVDDENT_FLUTTER_TOOL || -v SUVDDENT_E2E_FLUTTER ]]; then
+            exit 1
+          fi
+          dotnet build backend/NexoraDental.sln -c Release
+          dotnet test backend/NexoraDental.sln --no-build --logger trx --results-directory "$RUNNER_TEMP/backend-results" -c Release --filter 'Category!=PostgreSqlIntegration&Category!=PostgreSqlConcurrency'
+      - name: Verify patient profile, staff, invitation and Doctor cases once in the backend TRX
+        shell: python
+        run: |
+          import os
+          import xml.etree.ElementTree as ET
+          from collections import Counter
+          from pathlib import Path
+
+          results = Path(os.environ["RUNNER_TEMP"]) / "backend-results"
+          rows = [row for path in results.glob("*.trx")
+                  for row in ET.parse(path).iterfind(".//{*}UnitTestResult")]
+          for method in (
+              "AppointmentApiTests.Reminder_retry_crossing_start_during_processing_is_suppressed_without_another_attempt",
+              "DoctorProfileTests.Working_hours_require_explicit_fields_but_accept_sunday_midnight",
+              "DoctorProfileTests.Director_profile_requires_explicit_publication_and_activation",
+              "SchedulingTests.Director_service_buffers_require_explicit_minutes_and_allow_zero",
+              "SchedulingTests.Director_service_update_checks_snapshot_and_preserves_newer_values",
+              "TenantIsolationTests.Patient_reads_only_own_profile_despite_foreign_query_and_headers",
+              "TenantIsolationTests.Foreign_identity_in_update_cannot_modify_B_or_reassign_A",
+              "StaffInvitationTests.Staff_directory_exposes_only_own_clinic_doctors_and_the_allowed_fields",
+              "StaffInvitationTests.Invitee_accepts_once_and_sets_own_password",
+              "StaffInvitationTests.Invalid_codes_are_limited_and_cannot_activate_invited_account",
+              "StaffInvitationTests.Expired_code_cannot_activate_and_staff_list_is_Director_only",
+              "DoctorProfileTests.Doctor_edits_only_own_profile_ignoring_injected_identity_and_status",
+              "DoctorProfileTests.Valid_adjacent_hours_replace_atomically_and_stale_version_is_409",
+              "DoctorProfileTests.Director_saves_profile_and_hours_together_under_one_version",
+          ):
+              case = "DentalApi.IntegrationTests." + method
+              if [row.get("outcome") for row in rows if row.get("testName") == case] != ["Passed"]:
+                  raise SystemExit(f"Expected exactly one pass for {method}")
+          totals = Counter(row.get("outcome") for row in rows)
+          if set(totals) - {"Passed", "NotExecuted"}:
+              raise SystemExit("Unexpected backend outcome")
+          print(f"::notice::Backend passed={totals['Passed']} failed=0 skipped={totals['NotExecuted']} including patient profile, staff, invitation and Doctor cases")
+      - name: Verify exact candidate and install pinned Flutter
+        shell: bash
+        env:
+          FLUTTER_REVISION: abaf9c523780a608bd46686fd5e53740a07077f8
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          sdk="$RUNNER_TEMP/flutter-sdk"
+          git init "$sdk"
+          git -C "$sdk" remote add origin https://github.com/flutter/flutter.git
+          git -C "$sdk" fetch --depth=1 origin refs/tags/3.47.7:refs/tags/3.47.7
+          git -C "$sdk" checkout --detach "$FLUTTER_REVISION"
+          test "$(git -C "$sdk" rev-parse 'refs/tags/3.47.7^{commit}')" = "$FLUTTER_REVISION"
+          echo "$sdk/bin" >> "$GITHUB_PATH"
+      - name: Analyze and run Flutter widget tests
+        id: widget_validation
+        working-directory: mobile
+        shell: bash
+        run: |
+          set -euo pipefail
+          flutter pub get --enforce-lockfile
+          flutter analyze --no-pub
+          flutter test --no-pub --machine > "$RUNNER_TEMP/widgets.jsonl"
+      # A failed full-suite job remains failed. Reproduce only the known synthetic fixture
+      # with the expanded reporter so framework-level errors are not lost in JSONL.
+      - name: Focused estimate synthetic failure diagnostics
+        if: failure() && steps.widget_validation.conclusion == 'failure'
+        working-directory: mobile
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          set +e
+          flutter test --no-pub test/payment_estimate_boundary_test.dart --plain-name 'refresh hides stale prices until explicit read recovery' --reporter expanded > "$RUNNER_TEMP/estimate-focus.log" 2>&1
+          result=$?
+          set -e
+          python - <<'PY'
+          import os, re
+          from pathlib import Path
+          path = Path(os.environ["RUNNER_TEMP"]) / "estimate-focus.log"
+          rows = path.read_text(encoding="utf-8", errors="replace").splitlines()
+          print("Focused output (only the isolated synthetic estimate widget test):")
+          for row in rows[-100:]:
+              text = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", row)
+              if re.search(r"(?i)\b(?:authorization|bearer|token|password|client.?secret|refresh.?token|cookie|otp|request headers?|request body|response body|connection.?string)\b", text):
+                  print("DIAG: [redacted sensitive field]")
+                  continue
+              text = re.sub(r"\b[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}\b", "[email]", text)
+              text = re.sub(r"https?://[^\s\"'<>]+", "[url]", text)
+              text = re.sub(r"[A-Za-z0-9_-]{40,}", "[long value]", text)
+              text = "".join(c for c in text if c.isprintable() or c == "\t")
+              print("DIAG: " + text[:500])
+          PY
+          echo "Focused diagnostic exit code: $result"
+          exit "$result"
+      - name: Run standalone Director client against synthetic loopback HTTP
+        working-directory: mobile
+        shell: bash
+        run: |
+          set -euo pipefail
+          flutter test --no-pub test_support/director_directory_loopback_test.dart --machine > "$RUNNER_TEMP/loopback.jsonl"
+      - name: Verify completed Flutter cases and report separate totals
+        if: success() || failure()
+        shell: python
+        run: |
+          import json, os, re
+          from collections import Counter
+          from pathlib import Path
+
+          expected = {
+              "widgets": [
+                  "refresh hides stale prices until explicit read recovery",
+                  "Profile reload preserves edits on cancel and read failure without PUT",
+                  "Director reviews server zone and reloads after conflict without replay",
+                  "Director checks a changed tariff before explicitly saving a revised price",
+                  "Addenda page retry stays scoped and detail needs a separate tap",
+                  "Director retries roster, filters and reads consistent services",
+                  "Staff status filters use GET and retry without stale accounts",
+                  "Overlap stays local, combined PUT preserves split hours and locks on conflict",
+                  "Notice reads the selected appointment and refreshes on return",
+                  "Director checks only selected inactive accounts and retries a failed read",
+                  "Verified Doctor reads split hours, retries and drops late refresh on logout",
+                  "Doctor rejects overlaps, saves adjacent shifts and explicitly reloads a conflict",
+              ],
+              "loopback": ["Director rejects wrong profile and skips inactive assignments"],
+          }
+          target = "refresh hides stale prices until explicit read recovery"
+          # Flutter may put the assertion in a print event before a generic error.
+          hints = ("pumpAndSettle timed out", "TestFailure", "FlutterError", "StateError",
+                   "Bad state: No element", "Bad state: Too many elements", "TypeError",
+                   "Null check operator", "RangeError", "TimeoutException", "FormatException",
+                   "Expected: exactly one matching candidate", "Expected: no matching candidates",
+                   "Found 0 widgets", "Found 1 widget", "Found 2 widgets", "Actual: <[]>",
+                   "would not hit test", "RenderFlex overflowed", "Multiple exceptions",
+                   "no widgets matching", "derived an Offset", "has length", "at location")
+          unsuccessful = False
+          for suite, required in expected.items():
+              tests, passed, counts = {}, Counter(), Counter()
+              complete = False
+              details = {}
+              reported = set()
+              log = Path(os.environ["RUNNER_TEMP"]) / f"{suite}.jsonl"
+              if not log.exists():
+                  print(f"::warning::{suite} results unavailable")
+                  unsuccessful = True
+                  continue
+              for line in log.open():
+                  if not line.startswith("{"):
+                      continue
+                  event = json.loads(line)
+                  tid = event.get("testID")
+                  if (suite == "widgets" and tests.get(tid) == target
+                          and event["type"] in ("print", "error", "testDone")):
+                      labels, locations = details.setdefault(tid, (set(), {}))
+                      # Emit fixed labels and allowlisted source coordinates only.
+                      for field in ("message", "error", "stackTrace"):
+                          text = (event.get(field) or "")[:16384]
+                          labels.update(h for h in hints if h.lower() in text.lower())
+                          for frame in re.findall(r"\b(?:payment_estimate_boundary_test|payment_estimate_screen|widget_tester|controller|binding|expect)\.dart:\d{1,5}(?::\d{1,4})?\b", text):
+                              if len(locations) < 8:
+                                  locations[frame] = None
+                      if (event["type"] == "testDone" and event.get("result") != "success"
+                              and tid not in reported):
+                          reported.add(tid)
+                          summary = ", ".join(sorted(labels))[:320] or "unclassified test exception"
+                          print(f"::error::Estimate refresh: {summary} at {', '.join(locations) or 'unknown'}")
+                  if event["type"] == "testStart":
+                      test = event["test"]
+                      tests[test["id"]] = test["name"]
+                  elif event["type"] == "error":
+                      # Keep the synthetic test name and source locations, never request bodies.
+                      name = tests.get(event.get("testID"), "unknown")
+                      name = re.sub(r"[^\w .,()-]", "_", name)[:180]
+                      frames = re.findall(r"[\w-]+\.dart:\d+:\d+", event.get("stackTrace", ""))[:5]
+                      kind = "exception" if event.get("isFailure") is False else "assertion"
+                      print(f"::error::{suite} {kind} in {name} at {', '.join(frames)}")
+                  elif event["type"] == "testDone" and not event.get("hidden"):
+                      outcome = "skipped" if event.get("skipped") else event["result"]
+                      counts[outcome] += 1
+                      if outcome == "success":
+                          passed[tests[event["testID"]]] += 1
+                  elif event["type"] == "done":
+                      complete = event["success"]
+              failures = sum(counts.values()) - counts["success"] - counts["skipped"]
+              print(f"::notice::Flutter {suite} passed={counts['success']} failed={failures} skipped={counts['skipped']}")
+              if not complete or failures or counts["skipped"] or any(passed[name] != 1 for name in required):
+                  unsuccessful = True
+                  for name in required:
+                      if passed[name] != 1:
+                          print(f"::error::{suite} expected one pass for {name}, observed {passed[name]}")
+                  print(f"::error::{suite} complete={complete}")
+          if unsuccessful:
+              raise SystemExit("Flutter results incomplete or unsuccessful")
+      - name: Compile functional Flutter Web release
+        working-directory: mobile
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          flutter build web --release --no-pub --no-web-resources-cdn --no-wasm-dry-run --pwa-strategy none -O2 -t lib/functional_main.dart
+          test -s build/web/main.dart.js
+      - name: Compile Doctor mode with synthetic settings only
+        working-directory: mobile
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          flutter build web --release --no-pub --no-web-resources-cdn --no-wasm-dry-run --pwa-strategy none -O2 -t lib/main.dart --dart-define=NEXORA_APP_MODE=doctor --dart-define=NEXORA_API_BASE_URL=https://clinic.example.invalid --dart-define=NEXORA_CLINIC_ID=101 --output=build/doctor-web
+          test -s build/doctor-web/main.dart.js

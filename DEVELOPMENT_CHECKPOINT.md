@@ -1,5 +1,17 @@
 # Development checkpoint
 
+## #137 verified, #138 and reminder/estimate follow-up pending
+
+[Run 51945965423, job 160606890091](https://github.com/bilgee80977053-oss/SuvdDent/actions/runs/51945965423/job/160606890091)
+verified product `331dac632e7b6c3e6d3907e6e7c61ee3712f381c` at review head
+`d5cedbfef0979e265e64246ec5c6355644ebf79a`. Backend passed 792, failed 0,
+skipped 6. Flutter analysis was clean, widgets passed 325 with zero failures
+or skips, synthetic client loopback passed 1/1 and functional and Doctor Web compiled.
+
+At preparation, #138 scheduling inputs and profile recovery await CI. The
+successor also needs verification of the reminder cutoff after lock waits
+and explicit non-final estimate refresh. No real delivery or payment evidence.
+
 ## #135 and #136 verified, profile and service review pending
 
 Verified #135 Doctor self-service and invitation status at product
