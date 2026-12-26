@@ -294,8 +294,22 @@ class _PaymentEstimateScreenState extends State<PaymentEstimateScreen> {
                     eyebrow: 'СУВД ДЕНТ  •  ҮНИЙН МЭДЭЭЛЭЛ',
                     title: 'Төлбөрийн дэлгэрэнгүй',
                     description:
-                        'Захиалгад хамаарах үйлчилгээний үнийн мэдээлэл. '
+                        'Үйлчилгээний урьдчилсан үнэ өөрчлөгдөж болно. '
                         'Энэ нь төлбөр төлөх нэхэмжлэх биш.',
+                  ),
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    onPressed: _sendingEmail
+                        ? null
+                        : () {
+                            if (!_validSession || _sendingEmail) return;
+                            setState(() {
+                              _emailResult = null;
+                              _load();
+                            });
+                          },
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('Урьдчилсан үнийг дахин шалгах'),
                   ),
                   const SizedBox(height: 23),
                   ClinicalInfoPanel(
