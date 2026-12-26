@@ -27,7 +27,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 7
+          fetch-depth: 20
           persist-credentials: false
       # The event base SHA can be stale. Check both actual PR parents before running any candidate code.
       - name: Verify merge parents and workflow-only commit before testing product
@@ -36,13 +36,22 @@ jobs:
           REVIEW_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          test "$(git show -s --format=%P HEAD)" = "$BASE_SHA $REVIEW_HEAD"
-          test "$(git show -s --format=%P "$REVIEW_HEAD")" = "$EXPECTED_SHA"
-          test "$(git diff --name-only "$EXPECTED_SHA" "$REVIEW_HEAD")" = ".github/workflows/m02-directory-regression.yml"
-          git merge-base --is-ancestor "$BASE_SHA" "$EXPECTED_SHA"
-          git diff --check "$BASE_SHA" "$REVIEW_HEAD"
-          git checkout --detach "$EXPECTED_SHA"
-          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          fail_guard() {
+            echo "::error::M02 guard failed: $1" >&2
+            exit 1
+          }
+          prior=466e93ae588b51ed509448f9b12c46440544be41
+          workflow=.github/workflows/m02-directory-regression.yml
+          test "$(git show -s --format=%P HEAD)" = "$BASE_SHA $REVIEW_HEAD" || fail_guard 'merge parents'
+          test "$(git show -s --format=%P "$REVIEW_HEAD")" = "$prior" || fail_guard 'review parent'
+          test "$(git show -s --format=%P "$prior")" = "$EXPECTED_SHA" || fail_guard 'prior workflow parent'
+          test "$(git diff --name-only "$EXPECTED_SHA" "$prior")" = "$workflow" || fail_guard 'prior workflow diff'
+          test "$(git diff --name-only "$prior" "$REVIEW_HEAD")" = "$workflow" || fail_guard 'review workflow diff'
+          test "$(git diff --name-only "$EXPECTED_SHA" "$REVIEW_HEAD")" = "$workflow" || fail_guard 'combined workflow diff'
+          git merge-base --is-ancestor "$BASE_SHA" "$EXPECTED_SHA" || fail_guard 'base ancestry'
+          git diff --check "$BASE_SHA" "$REVIEW_HEAD" || fail_guard 'diff check'
+          git checkout --detach "$EXPECTED_SHA" || fail_guard 'checkout'
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA" || fail_guard 'checked-out SHA'
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
         with:
           dotnet-version: '10.0.405'
