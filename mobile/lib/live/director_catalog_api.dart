@@ -193,12 +193,16 @@ class DirectorCatalogApi {
     String? biography,
     required bool isPublished,
     required bool isActive,
+    List<DirectorWorkingHour>? intervals,
   }) async {
     final response = await _call(
       'PUT',
-      '/api/admin/Doctors/${doctor.id}',
+      intervals == null
+          ? '/api/admin/Doctors/${doctor.id}'
+          : '/api/admin/Doctors/${doctor.id}/profile-and-hours',
       body: {
         'version': doctor.version,
+        if (intervals != null) 'intervals': _encodeHours(intervals),
         'profile': {
           'specialty': specialty.trim(),
           'practiceStartYear': practiceStartYear,
@@ -216,10 +220,7 @@ class DirectorCatalogApi {
     return updated;
   }
 
-  Future<DirectorDoctor> updateDoctorHours(
-    DirectorDoctor doctor,
-    List<DirectorWorkingHour> intervals,
-  ) async {
+  List<Map<String, int>> _encodeHours(List<DirectorWorkingHour> intervals) {
     if (intervals.length > 70 ||
         intervals.any((h) =>
             h.dayOfWeek < 0 || h.dayOfWeek > 6 ||
@@ -236,18 +237,27 @@ class DirectorCatalogApi {
         }
       }
     }
+    return [
+      for (final hour in intervals)
+        {
+          'dayOfWeek': hour.dayOfWeek,
+          'startMinute': hour.startMinute,
+          'endMinute': hour.endMinute,
+        },
+    ];
+  }
+
+  Future<DirectorDoctor> updateDoctorHours(
+    DirectorDoctor doctor,
+    List<DirectorWorkingHour> intervals,
+  ) async {
+    final hours = _encodeHours(intervals);
     final response = await _call(
       'PUT',
       '/api/admin/Doctors/${doctor.id}/working-hours',
       body: {
         'version': doctor.version,
-        'intervals': intervals
-            .map((h) => {
-                  'dayOfWeek': h.dayOfWeek,
-                  'startMinute': h.startMinute,
-                  'endMinute': h.endMinute,
-                })
-            .toList(),
+        'intervals': hours,
       },
     );
     final updated = DirectorDoctor.fromJson(object(response));
