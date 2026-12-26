@@ -47,6 +47,7 @@ class _DirectorCatalogScreenState extends State<DirectorCatalogScreen> {
 
   void _resetDirectory() {
     _search.clear();
+    _invitation = null;
     _staffActive = null;
     _staffFailed = false;
     _staffLoading = false;
@@ -63,6 +64,7 @@ class _DirectorCatalogScreenState extends State<DirectorCatalogScreen> {
   bool? _staffActive;
   bool _staffFailed = false;
   bool _staffLoading = false;
+  ({DirectorStaffAccount account, String? message, bool failed})? _invitation;
 
   @override
   void initState() {
@@ -249,6 +251,7 @@ class _DirectorCatalogScreenState extends State<DirectorCatalogScreen> {
 
   Future<void> _loadStaff(bool? active) async {
     await _run(() async {
+      _invitation = null;
       _staffActive = active;
       _staff = const [];
       _staffLoaded = false;
@@ -270,6 +273,53 @@ class _DirectorCatalogScreenState extends State<DirectorCatalogScreen> {
         _staffLoading = false;
       }
     });
+  }
+
+  Future<void> _checkInvitation(DirectorStaffAccount account) async {
+    if (!_signedIn || account.isActive || !_staff.contains(account)) return;
+    await _run(() async {
+      _invitation = (account: account, message: null, failed: false);
+      try {
+        final pending = await api.invitationPending(account);
+        if (!mounted || !api.authenticated) return;
+        _invitation = (
+          account: account,
+          message: pending ? 'Урилга хүчинтэй' : 'Идэвхтэй урилга байхгүй',
+          failed: false,
+        );
+      } catch (error) {
+        if (error is ApiFailure && error.status == 403) api.logout();
+        if (!api.authenticated) {
+          _error = 'Захирлын эрхээр дахин нэвтэрнэ үү.';
+          return;
+        }
+        _invitation = (
+          account: account,
+          message: 'Урилгын төлөвийг шалгаж чадсангүй.',
+          failed: true,
+        );
+      }
+    });
+  }
+
+  Widget _invitationCheck(DirectorStaffAccount account) {
+    final state = _invitation?.account == account ? _invitation : null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TextButton(
+          onPressed: _busy ? null : () => _checkInvitation(account),
+          child: Text(state?.failed == true
+              ? 'Урилгын төлөвийг дахин шалгах'
+              : 'Урилгын төлөв шалгах'),
+        ),
+        if (state != null)
+          if (state.message == null)
+            const LinearProgressIndicator(semanticsLabel: 'Урилгын төлөв шалгаж байна')
+          else
+            Semantics(liveRegion: true, child: Text(state.message!)),
+      ],
+    );
   }
 
   Future<void> _inviteStaff() async {
@@ -357,6 +407,7 @@ class _DirectorCatalogScreenState extends State<DirectorCatalogScreen> {
                   Text(employee.isEmailVerified
                       ? 'Имэйл баталгаажсан'
                       : 'Имэйл баталгаажаагүй'),
+                  if (!employee.isActive) _invitationCheck(employee),
                 ],
               ),
             ),

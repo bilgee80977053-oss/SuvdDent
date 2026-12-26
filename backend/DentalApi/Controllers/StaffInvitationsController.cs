@@ -22,6 +22,19 @@ public sealed class DirectorStaffController(StaffInvitationService invitations) 
         CancellationToken ct, [FromQuery] bool? isActive = null) =>
         Ok(await invitations.ListAsync(ClinicId, ct, isActive));
 
+    [HttpGet("doctors/{userId:int:min(1)}/invitation-status")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType<DoctorInvitationStatusResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<DoctorInvitationStatusResponse>> InvitationStatus(
+        int userId, CancellationToken ct)
+    {
+        var status = await invitations.StatusAsync(ClinicId, userId, ct);
+        return status is null ? NotFound() : Ok(status);
+    }
+
     [HttpPost("invite-doctor")]
     [EnableRateLimiting("staff-invites")]
     public async Task<IActionResult> InviteDoctor(

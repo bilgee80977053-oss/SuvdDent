@@ -60,6 +60,22 @@ public sealed class StaffInvitationService(
             u.IsActive, u.IsEmailVerified)).ToArray();
     }
 
+    public Task<DoctorInvitationStatusResponse?> StatusAsync(
+        int clinicId, int userId, CancellationToken ct)
+    {
+        var now = DateTime.UtcNow;
+        return db.Users.AsNoTracking()
+            .Where(u => u.ClinicId == clinicId && u.Id == userId && u.Role == Role.Doctor)
+            .Select(u => new DoctorInvitationStatusResponse(
+                !u.IsActive && !u.IsEmailVerified && db.VerificationCodes
+                    .Where(x => x.UserId == u.Id && x.Channel == "email" &&
+                        x.Purpose == Purpose && !x.IsUsed)
+                    .OrderByDescending(x => x.CreatedAt)
+                    .Select(x => x.ExpiresAt > now && x.FailedAttempts < 5)
+                    .FirstOrDefault()))
+            .SingleOrDefaultAsync(ct);
+    }
+
     public async Task<StaffInvitationResult> InviteAsync(
         int clinicId, InviteDoctorRequest input, CancellationToken ct)
     {

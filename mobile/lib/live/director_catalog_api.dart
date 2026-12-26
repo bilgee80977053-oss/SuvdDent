@@ -55,7 +55,7 @@ class DirectorCatalogApi {
     final request = http.Request(method, uri)
       ..headers['Accept'] = 'application/json';
     final directoryRead = method == 'GET' &&
-        (path.startsWith('/api/admin/Doctors') || path == '/api/admin/staff/doctors');
+        (path.startsWith('/api/admin/Doctors') || path.startsWith('/api/admin/staff/doctors'));
     if (directoryRead) {
       request.followRedirects = false;
       request.headers['Cache-Control'] = 'no-store';
@@ -178,6 +178,17 @@ class DirectorCatalogApi {
       throw const ApiFailure('Эмчийн аккаунтын мэдээлэл зөрүүтэй байна.');
     }
     return rows;
+  }
+
+  Future<bool> invitationPending(DirectorStaffAccount account) async {
+    if (account.userId <= 0 || account.role != 'Doctor' || account.isActive) {
+      throw const ApiFailure('Эмчийн аккаунтыг дахин шалгана уу.');
+    }
+    final data = await _call(
+      'GET',
+      '/api/admin/staff/doctors/${account.userId}/invitation-status',
+    );
+    return object(data)['isPending'] as bool;
   }
 
   Future<void> inviteDoctor({

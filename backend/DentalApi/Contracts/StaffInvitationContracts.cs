@@ -13,5 +13,8 @@ public record AcceptDoctorInvitationRequest(
     [Required, StringLength(8, MinimumLength = 8)] string Code,
     [Required, StringLength(128, MinimumLength = 12)] string NewPassword);
 
+// Current acceptance window only. Does not attest to email delivery.
+public record DoctorInvitationStatusResponse(bool IsPending);
+
 public record DirectorStaffResponse(int UserId, string FullName, string Email,
     string Role, bool IsActive, bool IsEmailVerified);
