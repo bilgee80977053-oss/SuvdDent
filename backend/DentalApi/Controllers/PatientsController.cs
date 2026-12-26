@@ -23,6 +23,9 @@ public record UpdateMyPatientRequest(
     string? Address
 );
 
+public sealed record MyPatientResponse(
+    int Id, string FullName, string Phone, DateTime? DateOfBirth, string? Address);
+
 [ApiController]
 [Route("api/[controller]")]
 [Authorize(Roles = "Patient")]
@@ -31,6 +34,7 @@ public class PatientsController(AppDbContext db) : ControllerBase
 {
     // 1. Өөрийн мэдээллийг харах
     [HttpGet("me")]
+    [ProducesResponseType<MyPatientResponse>(StatusCodes.Status200OK)]
     public async Task<IActionResult> GetMyProfile()
     {
         if (!TryGetIdentity(out var userId, out var clinicId))
@@ -42,14 +46,8 @@ public class PatientsController(AppDbContext db) : ControllerBase
                 p.UserId == userId &&
                 p.ClinicId == clinicId &&
                 p.IsActive)
-            .Select(p => new
-            {
-                p.Id,
-                p.FullName,
-                p.Phone,
-                p.DateOfBirth,
-                p.Address
-            })
+            .Select(p => new MyPatientResponse(
+                p.Id, p.FullName, p.Phone, p.DateOfBirth, p.Address))
             .SingleOrDefaultAsync();
 
         if (patient is null)
@@ -124,6 +122,7 @@ public class PatientsController(AppDbContext db) : ControllerBase
 
     // 3. Өөрийн мэдээллийг засах
     [HttpPut("me")]
+    [ProducesResponseType<MyPatientResponse>(StatusCodes.Status200OK)]
     public async Task<IActionResult> UpdateMyProfile(
         [FromBody] UpdateMyPatientRequest request)
     {
@@ -165,14 +164,8 @@ public class PatientsController(AppDbContext db) : ControllerBase
 
         await db.SaveChangesAsync();
 
-        return Ok(new
-        {
-            patient.Id,
-            patient.FullName,
-            patient.Phone,
-            patient.DateOfBirth,
-            patient.Address
-        });
+        return Ok(new MyPatientResponse(
+            patient.Id, patient.FullName, patient.Phone, patient.DateOfBirth, patient.Address));
     }
 
     // Хэрэглэгч идэвхтэй Patient эсэхийг шалгах
