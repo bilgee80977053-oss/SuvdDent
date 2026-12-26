@@ -1,5 +1,34 @@
 # Autonomous development handover
 
+## Current #139 verified handoff (2026-12-26, 20:47 UB)
+
+Latest verified draft [#139](https://github.com/bilgee80977053-oss/SuvdDent/pull/139) product
+`a2494fe0426f67e30e3536ba51889589590b1e56` / review head
+`718c66d4af374a0540acf9853dcee6c98f8f5bc3`.
+[Exact CI](https://github.com/bilgee80977053-oss/SuvdDent/actions/runs/51949235577/job/160617172618)
+backend 796/0/6, Flutter 327/0/0, analyzer clean, synthetic Director HTTP 1/1,
+functional and Doctor Web compile PASS. See DEVELOPMENT_CHECKPOINT.md for
+initial failed test and focused diagnostic; fixed uncaught immediate 503
+with the same test and no gate weakening. No actual SMS, financial or database
+workflow, hosting/deployment, actual-device acceptance or main merge.
+
+Preserved WIP auth cache/notice refresh `53bbabc5c36b132b671781052f06fbfa25f72544`
+on pre-fix #139 review branch, and Director assignment conflict recovery
+`6102bfa17b0a9bd55b64c764c605d12d07a4a5fb` on the separate #138 base; neither
+has integrated runtime acceptance. When authorized Cloud capacity returns,
+rebase/squash these scoped patches on latest corrected #139 review head,
+verify exact patch parity and run full offline backend/Flutter/target cases,
+fresh advisory scan, synthetic loopback/two Web; avoid duplicate PRs.
+Respect pending operator approvals for new disposable PostgreSQL 18 and
+authenticated browser test. Doctor daily booked-time metadata read requires
+narrow role/business permission; no patient identity/clinical access or gate
+expansion. No pending clinical-preferences PR approval workaround.
+
+Cloud usage limited again at 20:32 UB; no continuous execution claim. Phase A
+25/100, production NO-GO; exact candidate data/recovery, real browser/device,
+role/data-flow, security/performance, clinical/legal/user acceptance remain
+open. This documentation-only branch records the tested product as source.
+
 ## #137 verified, #138 and reminder/estimate follow-up pending
 
 [Run 51945965423, job 160606890091](https://github.com/bilgee80977053-oss/SuvdDent/actions/runs/51945965423/job/160606890091)
