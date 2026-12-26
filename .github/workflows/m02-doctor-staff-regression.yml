@@ -1,5 +1,5 @@
 name: M02 Doctor and staff regression
-run-name: Test candidate 4e5e5733db73e8cc0e096a63cad1c902900929ef
+run-name: Test candidate 537219308db875ebdf5d8208ded509d9b12babbc
 
 on:
   pull_request:
@@ -22,7 +22,7 @@ jobs:
     timeout-minutes: 25
     env:
       BASE_SHA: b10aa51d74c0c68c42a90a0025634aa632fca01f
-      EXPECTED_SHA: 4e5e5733db73e8cc0e096a63cad1c902900929ef
+      EXPECTED_SHA: 537219308db875ebdf5d8208ded509d9b12babbc
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
