@@ -102,7 +102,7 @@ void main() {
       'isEmailVerified': false,
     };
     const inactive = {
-      ...active,
+      'role': 'Doctor',
       'userId': 21,
       'fullName': 'Хоёрдугаар эмч',
       'email': 'second@example.invalid',
