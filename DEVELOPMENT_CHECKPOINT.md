@@ -1,5 +1,21 @@
 # Development checkpoint
 
+## #133 Director directory and pending M02/M01 review
+
+[Hosted #133 evidence](https://github.com/bilgee80977053-oss/SuvdDent/actions/runs/51906803665/job/160482659781)
+covers product `d6248bb67c3b16185ce0235a5488213215e57c27` at review head
+`fc706b033a30b3f0a82bfc7694b1c38008cf1285`. Release had zero warnings/errors.
+Backend passed 790, failed 0, skipped 6. Flutter analysis was clean and widgets
+passed 317 with zero failures/skips. Separate synthetic Director client HTTP
+loopback passed 1/1. It used a fake server.
+
+Pending validation on the successor branch: one versioned Director save for
+profile and weekly hours (reject overlap, stale versions and out-of-scope edits),
+plus patient notice → own appointment detail → refreshed notices. Phase A still
+needs broader contract, role, sensitive-data and isolation evidence. Frozen #119
+still requires approved exact-SHA PostgreSQL and authenticated browser checks
+and device QA. No module acceptance, score change or release approval.
+
 ## Booking RC after #111
 
 [Run 50660804498, job 156322907488](https://github.com/bilgee80977053-oss/SuvdDent/actions/runs/50660804498/job/156322907488) verified #111 at `ed15d950642bb854cb64895cbbc753f5300c6e6b`.
