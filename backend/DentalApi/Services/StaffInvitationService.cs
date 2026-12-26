@@ -39,10 +39,16 @@ public sealed class StaffInvitationService(
         "Урилгыг хүлээн авлаа. Боломжтой бол имэйлээр баталгаажуулах код хүргэнэ." };
     private static readonly object Invalid = new { error = "Код буруу эсвэл хугацаа дууссан." };
 
-    public async Task<DirectorStaffResponse[]> ListAsync(int clinicId, CancellationToken ct)
+    public async Task<DirectorStaffResponse[]> ListAsync(
+        int clinicId, CancellationToken ct, bool? isActive = null)
     {
-        var accounts = await db.Users.AsNoTracking()
-            .Where(u => u.ClinicId == clinicId && u.Role == Role.Doctor)
+        var doctors = db.Users.AsNoTracking()
+            .Where(u => u.ClinicId == clinicId && u.Role == Role.Doctor);
+        // Account activation is independent of profile publication and email verification.
+        if (isActive is bool active)
+            doctors = doctors.Where(u => u.IsActive == active);
+
+        var accounts = await doctors
             .OrderBy(u => u.FullName).ThenBy(u => u.Id)
             .Select(u => new
             {
