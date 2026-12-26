@@ -17,9 +17,11 @@ void main() {
       if (request.method != 'GET') writes.add(request);
       final latest = {
         ...fixture.service,
-        'minPrice': writes.isEmpty ? 12000 : 13000,
-        'maxPrice': 16000,
-        'description': 'Шинэ тайлбар',
+        'minPrice': writes.isEmpty ? 12000 : writes.length == 1 ? 12500 : 13000,
+        'name': writes.isEmpty ? fixture.service['name']
+            : writes.length == 1 ? '  Шинэ нэр  ' : 'Шинэ нэр',
+        'maxPrice': writes.length == 1 ? null : 16000,
+        'description': writes.length == 1 ? '  Шинэ тайлбар  ' : 'Шинэ тайлбар',
       };
       if (request.url.path == '/api/admin/services/3') {
         if (request.method == 'GET') {
@@ -27,6 +29,9 @@ void main() {
           expect(request.headers['cache-control'], 'no-store');
           expect(request.followRedirects, isFalse);
           if (++reads == 1) return fixture.reply({}, 503);
+        }
+        if (request.method == 'PUT' && writes.length == 1) {
+          return fixture.reply({}, 409);
         }
         return fixture.reply(latest);
       }
@@ -73,6 +78,45 @@ void main() {
       'minPrice': 13000,
       'maxPrice': 16000,
       'aftercareText': null,
+      'expected': {
+        'name': fixture.service['name'],
+        'description': 'Шинэ тайлбар',
+        'minPrice': 12000,
+        'maxPrice': 16000,
+        'aftercareText': null,
+        'isActive': true,
+      },
+    });
+    expect(find.text('13000'), findsOneWidget);
+    expect(find.text('Хадгалах'), findsNothing);
+    await tap('Дахин шалгах');
+    expect(reads, 4);
+    expect(writes, hasLength(1));
+    expect(find.text('13000'), findsOneWidget);
+    await tap('Серверийн утгыг авах');
+    expect(find.text('12500'), findsOneWidget);
+    expect(writes, hasLength(1));
+    await tester.enterText(price, '13000');
+    await tester.enterText(fields.at(3), '16000');
+    await tap('Хадгалах');
+    expect(reads, 5);
+    expect(writes, hasLength(2));
+    expect(writes.last.method, 'PUT');
+    expect(writes.last.url.path, '/api/admin/services/3');
+    expect(jsonDecode(utf8.decode(writes.last.bodyBytes)), {
+      'name': 'Шинэ нэр',
+      'description': 'Шинэ тайлбар',
+      'minPrice': 13000,
+      'maxPrice': 16000,
+      'aftercareText': null,
+      'expected': {
+        'name': '  Шинэ нэр  ',
+        'description': '  Шинэ тайлбар  ',
+        'minPrice': 12500,
+        'maxPrice': null,
+        'aftercareText': null,
+        'isActive': true,
+      },
     });
     expect(find.text('13000–16000 ₮'), findsOneWidget);
   });

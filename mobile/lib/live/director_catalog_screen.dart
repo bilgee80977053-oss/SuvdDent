@@ -980,7 +980,7 @@ class _DirectorServiceDialogState extends State<_DirectorServiceDialog> {
     try {
       final before = _baseline;
       if (before != null) {
-        // The current contract has no atomic version precondition.
+        // Preflight avoids a known conflict. PUT checks the same snapshot atomically.
         final row = await widget.api.readService(before.id);
         if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
         _readFailed = false;
@@ -996,6 +996,7 @@ class _DirectorServiceDialogState extends State<_DirectorServiceDialog> {
       if (checkOnly) return;
       await widget.api.saveService(
         id: widget.existing?.id,
+        expected: before,
         name: _name.text,
         description: _description.text,
         minPrice: low,
@@ -1008,6 +1009,11 @@ class _DirectorServiceDialogState extends State<_DirectorServiceDialog> {
       if (error is ApiFailure && (error.status == 401 || error.status == 403)) {
         widget.api.logout();
         Navigator.pop(context, false);
+        return;
+      }
+      if (!reading && _baseline != null && error is ApiFailure && error.status == 409) {
+        _readFailed = true;
+        _error = 'Засвар зөрчилтэй тул хадгалаагүй. Серверийн мэдээлэл болон нэрийг дахин шалгана уу.';
         return;
       }
       _readFailed = reading;

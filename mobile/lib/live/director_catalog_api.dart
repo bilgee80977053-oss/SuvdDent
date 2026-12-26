@@ -401,6 +401,7 @@ class DirectorCatalogApi {
   }
 
   Future<DirectorService> saveService({
+    DirectorService? expected,
     int? id,
     required String name,
     required String description,
@@ -408,11 +409,24 @@ class DirectorCatalogApi {
     int? maxPrice,
     String? aftercareText,
   }) async {
+    if (expected != null &&
+        (expected.id != id || expected.clinicId != settings.clinicId)) {
+      throw const ApiFailure('Үйлчилгээний мэдээлэл зөрүүтэй байна.');
+    }
     final result = await _call(
       id == null ? 'POST' : 'PUT',
       id == null ? '/api/admin/services' : '/api/admin/services/$id',
       accepted: id == null ? const {201} : const {200},
       body: {
+        if (expected != null)
+          'expected': {
+            'name': expected.name,
+            'description': expected.description,
+            'minPrice': expected.minPrice,
+            'maxPrice': expected.maxPrice,
+            'aftercareText': expected.aftercareText,
+            'isActive': expected.isActive,
+          },
         'name': name.trim(),
         'description': description.trim(),
         'minPrice': minPrice,
