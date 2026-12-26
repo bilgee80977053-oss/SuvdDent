@@ -47,7 +47,11 @@ jobs:
           test "$(git show -s --format=%P "$previous")" = "$EXPECTED_SHA" || fail_guard 'previous parent'
           test "$(git diff --name-only "$EXPECTED_SHA" "$previous")" = "$workflow" || fail_guard 'previous diff'
           test "$(git diff --name-only "$previous" "$REVIEW_HEAD")" = "$workflow" || fail_guard 'diagnostic diff'
-          test "$(git show -s --format=%P "$REVIEW_HEAD")" = "$previous" || fail_guard 'review parent'
+          diagnostic=b7c41a4063743712925526eb339eb3d17880e723
+          test "$(git show -s --format=%P "$diagnostic")" = "$previous" || fail_guard 'diagnostic parent'
+          test "$(git diff --name-only "$previous" "$diagnostic")" = "$workflow" || fail_guard 'prior diagnostic diff'
+          test "$(git diff --name-only "$diagnostic" "$REVIEW_HEAD")" = "$workflow" || fail_guard 'focused diagnostic diff'
+          test "$(git show -s --format=%P "$REVIEW_HEAD")" = "$diagnostic" || fail_guard 'review parent'
           test "$(git diff --name-only "$EXPECTED_SHA" "$REVIEW_HEAD")" = "$workflow" || fail_guard 'workflow-only diff'
           test "$(git show -s --format=%P "$EXPECTED_SHA")" = "$BASE_SHA" || fail_guard 'base ancestry'
           git diff --check "$BASE_SHA" "$REVIEW_HEAD" || fail_guard 'diff check'
@@ -115,6 +119,7 @@ jobs:
           test "$(git -C "$sdk" rev-parse 'refs/tags/3.47.7^{commit}')" = "$FLUTTER_REVISION"
           echo "$sdk/bin" >> "$GITHUB_PATH"
       - name: Analyze and run Flutter widget tests
+        id: widget_validation
         working-directory: mobile
         shell: bash
         run: |
@@ -122,6 +127,38 @@ jobs:
           flutter pub get --enforce-lockfile
           flutter analyze --no-pub
           flutter test --no-pub --machine > "$RUNNER_TEMP/widgets.jsonl"
+      # A failed full-suite job remains failed. Reproduce only the known synthetic fixture
+      # with the expanded reporter so framework-level errors are not lost in JSONL.
+      - name: Focused estimate synthetic failure diagnostics
+        if: failure() && steps.widget_validation.conclusion == 'failure'
+        working-directory: mobile
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          set +e
+          flutter test --no-pub test/payment_estimate_boundary_test.dart --plain-name 'refresh hides stale prices until explicit read recovery' --reporter expanded > "$RUNNER_TEMP/estimate-focus.log" 2>&1
+          result=$?
+          set -e
+          python - <<'PY'
+          import os, re
+          from pathlib import Path
+          path = Path(os.environ["RUNNER_TEMP"]) / "estimate-focus.log"
+          rows = path.read_text(encoding="utf-8", errors="replace").splitlines()
+          print("Focused output (only the isolated synthetic estimate widget test):")
+          for row in rows[-100:]:
+              text = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", row)
+              if re.search(r"(?i)\b(?:authorization|bearer|token|password|client.?secret|refresh.?token|cookie|otp|request headers?|request body|response body|connection.?string)\b", text):
+                  print("DIAG: [redacted sensitive field]")
+                  continue
+              text = re.sub(r"\b[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}\b", "[email]", text)
+              text = re.sub(r"https?://[^\s\"'<>]+", "[url]", text)
+              text = re.sub(r"[A-Za-z0-9_-]{40,}", "[long value]", text)
+              text = "".join(c for c in text if c.isprintable() or c == "\t")
+              print("DIAG: " + text[:500])
+          PY
+          echo "Focused diagnostic exit code: $result"
+          exit "$result"
       - name: Run standalone Director client against synthetic loopback HTTP
         working-directory: mobile
         shell: bash
