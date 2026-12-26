@@ -118,6 +118,19 @@ public sealed class StaffInvitationTests
         Assert.Equal(HttpStatusCode.Unauthorized, login.StatusCode);
     }
 
+    private static string StatusPath(int id) => $"/api/admin/staff/doctors/{id}/invitation-status";
+
+    private static async Task AssertPendingAsync(HttpClient director, int id, bool expected)
+    {
+        using var response = await director.GetAsync(StatusPath(id));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var field = Assert.Single(json.RootElement.EnumerateObject());
+        Assert.Equal("isPending", field.Name);
+        Assert.Equal(expected, field.Value.GetBoolean());
+    }
+
     [Fact]
     public async Task Invitee_accepts_once_and_sets_own_password()
     {
@@ -132,6 +145,15 @@ public sealed class StaffInvitationTests
         var pending = Assert.Single(inactive!, row => row.Email == Invite.Email);
         Assert.False(pending.IsActive);
         Assert.False(pending.IsEmailVerified);
+        await AssertPendingAsync(director, pending.UserId, true);
+        using var otherDirector = await app.AsAsync(25, 202);
+        using var nurse = await app.AsAsync(16);
+        using var foreign = await otherDirector.GetAsync(StatusPath(pending.UserId));
+        using var nonDoctor = await director.GetAsync(StatusPath(11));
+        using var denied = await nurse.GetAsync(StatusPath(pending.UserId));
+        Assert.Equal(HttpStatusCode.NotFound, foreign.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, nonDoctor.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
         var code = app.InvitationSender.Latest().Code;
         using var publicClient = app.Client();
         var request = new AcceptDoctorInvitationRequest(
@@ -142,6 +164,7 @@ public sealed class StaffInvitationTests
         var active = await director.GetFromJsonAsync<DirectorStaffResponse[]>(directory + "true");
         var activated = Assert.Single(active!, row => row.UserId == pending.UserId);
         Assert.True(activated.IsActive && activated.IsEmailVerified);
+        await AssertPendingAsync(director, activated.UserId, false);
         var remaining = await director.GetFromJsonAsync<DirectorStaffResponse[]>(directory + "false");
         Assert.DoesNotContain(remaining!, row => row.UserId == pending.UserId);
         Assert.Equal(1, app.InvitationSender.Count);
@@ -234,6 +257,8 @@ public sealed class StaffInvitationTests
         Assert.Equal(HttpStatusCode.BadRequest, correct.StatusCode);
         using var scope = app.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await AssertPendingAsync(director, await db.Users.Where(u => u.Email == Invite.Email)
+            .Select(u => u.Id).SingleAsync(), false);
         Assert.False((await db.Users.SingleAsync(u => u.Email == Invite.Email)).IsActive);
     }
 
@@ -273,5 +298,7 @@ public sealed class StaffInvitationTests
         Assert.DoesNotContain("password", json, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("codeHash", json, StringComparison.OrdinalIgnoreCase);
         Assert.Contains(Invite.Email, json);
+        var doctors = JsonSerializer.Deserialize<DirectorStaffResponse[]>(json, JsonSerializerOptions.Web);
+        await AssertPendingAsync(director, Assert.Single(doctors!, u => u.Email == Invite.Email).UserId, false);
     }
 }
