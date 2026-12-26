@@ -365,21 +365,33 @@ class _DirectorCatalogScreenState extends State<DirectorCatalogScreen> {
     ],
   );
 
-  Future<void> _editDoctor(DirectorDoctor doctor, {required bool hours}) async {
+  Future<void> _editDoctor(
+    DirectorDoctor doctor, {
+    required bool hours,
+    bool combined = false,
+  }) async {
     if (!_signedIn || _busy) return;
     final saved = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
       builder: (_) => hours
           ? DirectorHoursDialog(api: api, doctor: doctor)
-          : DirectorDoctorDialog(api: api, doctor: doctor),
+          : DirectorDoctorDialog(api: api, doctor: doctor, combined: combined),
     );
-    if (!mounted || saved != true) return;
+    if (!mounted) return;
+    if (!api.authenticated) {
+      _logout();
+      setState(() => _error = 'Захирлын эрхээр дахин нэвтэрнэ үү.');
+      return;
+    }
+    if (saved != true) return;
     await _loadDoctors();
     if (mounted && _error == null && _doctorsLoaded) {
       setState(() => _notice = hours
           ? 'Эмчийн ажлын цаг шинэчлэгдлээ.'
-          : 'Эмчийн мэдээлэл шинэчлэгдлээ.');
+          : combined
+              ? 'Эмчийн мэдээлэл, ажлын цаг хамт хадгалагдлаа.'
+              : 'Эмчийн мэдээлэл шинэчлэгдлээ.');
     }
   }
 
@@ -545,6 +557,12 @@ class _DirectorCatalogScreenState extends State<DirectorCatalogScreen> {
                       OutlinedButton(
                         onPressed: _busy ? null : () => _editDoctor(doctor, hours: true),
                         child: const Text('Ажлын цаг засах'),
+                      ),
+                      OutlinedButton(
+                        onPressed: _busy
+                            ? null
+                            : () => _editDoctor(doctor, hours: false, combined: true),
+                        child: const Text('Мэдээлэл, цагийг хамт засах'),
                       ),
                       OutlinedButton(
                         onPressed: _busy || _services.isEmpty

@@ -47,6 +47,12 @@ public class AdminDoctorsController(DoctorProfileService profiles) : ControllerB
         Respond(await profiles.UpdateAsync(ClinicId, id, null, request.Version, request.Profile,
             request.IsPublished, request.IsActive));
 
+    [HttpPut("{id:int}/profile-and-hours")]
+    [ProducesResponseType<DoctorResponse>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> UpdateProfileAndHours(int id, ManageDoctorScheduleRequest request) =>
+        Respond(await profiles.UpdateAsync(ClinicId, id, null, request.Version, request.Profile,
+            request.IsPublished, request.IsActive, request.Intervals));
+
     [HttpPut("{id:int}/working-hours")]
     public async Task<IActionResult> UpdateHours(int id, UpdateWorkingHoursRequest request) =>
         Respond(await profiles.UpdateAsync(ClinicId, id, null, request.Version, null, hours: request.Intervals));
