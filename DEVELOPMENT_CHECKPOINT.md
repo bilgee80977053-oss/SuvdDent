@@ -1,5 +1,42 @@
 # Development checkpoint
 
+## #138 and corrected #139 verified (2026-12-26, 20:47 UB)
+
+[PR #138](https://github.com/bilgee80977053-oss/SuvdDent/pull/138), exact
+product `661219b984485271d0174ecfd94d7835b1681541` / review head
+`267b0ae1b2fbd29f03a08083edba34859e4f897e`, [run 51946659915/job 160609057674](https://github.com/bilgee80977053-oss/SuvdDent/actions/runs/51946659915/job/160609057674):
+Release 0 warnings/errors, backend 795 PASS / 0 FAIL / 6 opt-in SKIP; Flutter
+analyzer clean, 326 PASS / 0 FAIL / 0 SKIP, synthetic Director HTTP loopback
+1/1, functional and Doctor Web release compilation PASS. Explicit schedule,
+status and buffer fields reject accidental defaults (explicit 0/false valid;
+old incomplete requests now return 400); profile reload preserves unsaved edits.
+
+[PR #139](https://github.com/bilgee80977053-oss/SuvdDent/pull/139), initial product
+`d7ffaf28696bcc1b151440d66292c11f021b2182` failed one new widget.
+[Focused diagnostics](https://github.com/bilgee80977053-oss/SuvdDent/actions/runs/51948569064/job/160615033433)
+reproduced uncaught ApiFailure from DentalApi._request on an immediate synthetic
+503. The estimate read now handles failure before FutureBuilder subscribes and
+routes to its existing unavailable state; test assertions unchanged.
+
+Corrected exact product `a2494fe0426f67e30e3536ba51889589590b1e56`,
+workflow head `718c66d4af374a0540acf9853dcee6c98f8f5bc3`.
+[Run 51949235577/job 160617172618](https://github.com/bilgee80977053-oss/SuvdDent/actions/runs/51949235577/job/160617172618)
+PASS, Release 0 warnings/errors; backend 796 PASS / 0 FAIL / 6 opt-in SKIP;
+Flutter analyzer clean, 327 PASS / 0 FAIL / 0 SKIP; reminder cutoff and estimate
+refresh tests each passed once, synthetic Director HTTP loopback 1/1, functional
+and Doctor Web compilation PASS. Existing SMS reminder dispatch rechecks clock
+after waiting for lock; no real delivery or exactly-once claim. Patient estimate
+refresh hides stale amounts on failed read; it is not an invoice/payable amount.
+
+Separate #138 NuGet audit: restore five projects, 99 distinct package/version
+pairs, no high/critical advisories found in advisory feed dated 2026-12-24
+03:31 UTC (~57 hours old when checked); not current full-product vulnerability
+proof. Flutter SCA, exact-candidate disposable PostgreSQL, authenticated
+browser journey, real devices, performance/recovery targets, professional
+clinical/business/UAT approval remain open. Phase A 25/100; no full module
+acceptance or new overall readiness score. Production NO-GO. Documentation-only
+snapshot; no new runtime test, main merge, Live/Preview or production changes.
+
 ## #137 verified, #138 and reminder/estimate follow-up pending
 
 [Run 51945965423, job 160606890091](https://github.com/bilgee80977053-oss/SuvdDent/actions/runs/51945965423/job/160606890091)
