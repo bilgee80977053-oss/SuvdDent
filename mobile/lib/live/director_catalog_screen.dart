@@ -36,6 +36,8 @@ class _DirectorCatalogScreenState extends State<DirectorCatalogScreen> {
   int? _selectedDoctor;
   DirectorDoctorServiceCatalog? _links;
   String? _directoryError;
+  DirectorLocation? _location;
+  String? _locationError;
   bool _loadingDoctors = false;
   bool _loadingOverview = false;
 
@@ -47,6 +49,8 @@ class _DirectorCatalogScreenState extends State<DirectorCatalogScreen> {
 
   void _resetDirectory() {
     _search.clear();
+    _location = null;
+    _locationError = null;
     _invitation = null;
     _staffActive = null;
     _staffFailed = false;
@@ -709,6 +713,45 @@ class _DirectorCatalogScreenState extends State<DirectorCatalogScreen> {
     ),
   );
 
+  Future<void> _readOrConfirmZone([DirectorLocation? snapshot]) async {
+    if (!_signedIn || _busy) return;
+    if (snapshot != null) {
+      final accepted = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          scrollable: true,
+          title: const Text('Цагийн бүс батлах уу?'),
+          content: Text('${snapshot.address}\n${snapshot.suggested}\n'
+              'Эмнэлгийн хаяг болон захиалгын цагийн бүсийг нягтална уу.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Болих')),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Батлах')),
+          ],
+        ),
+      );
+      if (!mounted || accepted != true || !identical(snapshot, _location)) return;
+    }
+    await _run(() async {
+      _location = null;
+      _locationError = null;
+      try {
+        final row = snapshot == null
+            ? await api.location()
+            : await api.confirmZone(snapshot);
+        if (mounted && api.authenticated) _location = row;
+      } catch (error) {
+        if (error is ApiFailure && error.status == 403) api.logout();
+        if (!api.authenticated) {
+          _error = 'Захирлын эрхээр дахин нэвтэрнэ үү.';
+          return;
+        }
+        _locationError = error is ApiFailure && error.status == 409
+            ? 'Байршил өөрчлөгдсөн байна. Дахин уншиж шалгана уу.'
+            : 'Цагийн бүсийн төлөвийг баталгаажуулж чадсангүй.';
+      }
+    });
+  }
+
   Widget _catalog() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
@@ -728,6 +771,42 @@ class _DirectorCatalogScreenState extends State<DirectorCatalogScreen> {
         label: const Text('Жагсаалтыг шинэчлэх'),
       ),
       const SizedBox(height: 20),
+      OutlinedButton.icon(
+        onPressed: _busy ? null : () => _readOrConfirmZone(),
+        icon: const Icon(Icons.location_on_outlined),
+        label: Text(_locationError == null
+            ? 'Эмнэлгийн байршил, цагийн бүс'
+            : 'Байршлыг дахин унших'),
+      ),
+      if (_locationError != null)
+        Semantics(liveRegion: true, child: Text(_locationError!)),
+      if (_location case final row?)
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(row.address?.trim().isNotEmpty == true
+                    ? row.address! : 'Хаяг бүртгэгдээгүй.'),
+                Text([row.codes.$1, row.codes.$2, row.codes.$3].whereType<String>().join(' · ')),
+                if (row.effective != null)
+                  Text('Баталгаажсан цагийн бүс: ${row.effective}')
+                else ...[
+                  Text('Баталгаажаагүй цагийн бүс: ${row.candidate}'),
+                  if (row.suggested != null) Text('Серверийн санал: ${row.suggested}'),
+                  if (row.canConfirm)
+                    FilledButton(
+                      onPressed: _busy ? null : () => _readOrConfirmZone(row),
+                      child: const Text('Цагийн бүс баталгаажуулах'),
+                    )
+                  else
+                    const Text('Байршил эсвэл цагийн бүсийн санал дутуу байна.'),
+                ],
+              ],
+            ),
+          ),
+        ),
       if (_services.isEmpty)
         const Card(
           child: Padding(
